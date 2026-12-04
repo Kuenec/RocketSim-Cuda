@@ -495,6 +495,7 @@ public:
   uint32_t num_arenas() const;
   uint32_t num_cars() const;
   uint32_t num_boost_pads() const;
+  uint32_t num_device_arenas() const;
 
   void set_car_controls(uint32_t arena, uint32_t car,
                         const CarControls &controls);

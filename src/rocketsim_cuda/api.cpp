@@ -159,6 +159,7 @@ constexpr uint32_t k_parallel_export_rows = 256;
 #ifdef RSC_HAS_CUDA
 constexpr uint32_t k_balance_window = 16;
 constexpr uint32_t k_balance_band_divisor = 256;
+constexpr double k_balance_collect_share = 0.9;
 #endif
 
 class CpuPool {
@@ -344,8 +345,11 @@ struct ArenaBatch::Impl {
   bool balance = false;
   uint32_t balance_cpu_steps = 0;
   double balance_cpu_ms = 0.0;
+  double balance_collect_ms = 0.0;
   uint32_t balance_gpu_launches = 0;
   double balance_gpu_ms = 0.0;
+  std::optional<double> gpu_ms_per_arena;
+  std::chrono::steady_clock::time_point cpu_step_launched;
   std::vector<CarControls> staged_controls;
   std::vector<uint8_t> staged_mask;
   bool any_staged = false;
@@ -602,6 +606,7 @@ struct ArenaBatch::Impl {
     if (cpu_pool && !host.empty()) {
       cpu_pool->launch(StepJob{
           ticks, delay, delay > 0 ? delayed_host.data() : nullptr, num_cars});
+      cpu_step_launched = std::chrono::steady_clock::now();
       cpu_step_running = true;
     }
   }
@@ -611,9 +616,14 @@ struct ArenaBatch::Impl {
       return;
     }
     cpu_step_running = false;
+    double collect_ms =
+        std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - cpu_step_launched)
+            .count();
     double ms = cpu_pool->wait();
     if (balance) {
       balance_cpu_ms += ms;
+      balance_collect_ms += collect_ms;
       ++balance_cpu_steps;
     }
   }
@@ -636,17 +646,26 @@ struct ArenaBatch::Impl {
     rsc::StepTiming timing = cuda->take_step_timing();
     balance_gpu_ms += timing.total_ms;
     balance_gpu_launches += timing.launches;
-    if (balance_gpu_launches == 0) {
-      return;
-    }
     double device = num_device_arenas;
     double hosted = num_arenas - num_device_arenas;
-    double gpu_per_arena = balance_gpu_ms / balance_gpu_launches / device;
+    if (balance_gpu_launches != 0) {
+      gpu_ms_per_arena = balance_gpu_ms / balance_gpu_launches / device;
+    }
+    if (!gpu_ms_per_arena) {
+      return;
+    }
     double cpu_per_arena = balance_cpu_ms / balance_cpu_steps / hosted;
+    double collect_ms = balance_collect_ms / balance_cpu_steps;
     double total = num_arenas;
-    double target = total * cpu_per_arena / (cpu_per_arena + gpu_per_arena);
+    double finishing_together =
+        total * *gpu_ms_per_arena / (cpu_per_arena + *gpu_ms_per_arena);
+    double done_before_collected =
+        k_balance_collect_share * collect_ms / cpu_per_arena;
+    double target = total - std::min(total, std::max(finishing_together,
+                                                     done_before_collected));
     balance_cpu_steps = 0;
     balance_cpu_ms = 0.0;
+    balance_collect_ms = 0.0;
     balance_gpu_launches = 0;
     balance_gpu_ms = 0.0;
     if (target < 0.5) {
@@ -813,6 +832,10 @@ uint32_t ArenaBatch::num_arenas() const { return impl_->num_arenas; }
 uint32_t ArenaBatch::num_cars() const { return impl_->num_cars; }
 
 uint32_t ArenaBatch::num_boost_pads() const { return impl_->num_pads; }
+
+uint32_t ArenaBatch::num_device_arenas() const {
+  return impl_->num_device_arenas;
+}
 
 void ArenaBatch::set_car_controls(uint32_t arena, uint32_t car,
                                   const CarControls &controls) {
