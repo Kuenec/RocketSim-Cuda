@@ -204,7 +204,6 @@ constexpr uint32_t k_parallel_export_rows = 256;
 #ifdef RSC_HAS_CUDA
 constexpr uint32_t k_balance_window = 16;
 constexpr uint32_t k_balance_band_divisor = 256;
-constexpr uint32_t k_device_storage_headroom_divisor = 8;
 constexpr double k_balance_collect_share = 0.9;
 #endif
 
@@ -424,7 +423,6 @@ struct ArenaBatch::Impl {
   std::unique_ptr<rsc::HostStatic> st;
   uint32_t num_arenas;
   uint32_t num_device_arenas;
-  uint32_t device_storage = 0;
   uint32_t num_cars;
   uint32_t num_pads;
   std::vector<CarInfo> car_infos;
@@ -791,14 +789,7 @@ struct ArenaBatch::Impl {
       cuda->download(num_device_arenas - 1, a);
       --num_device_arenas;
     }
-    if (device_count > device_storage ||
-        (device_count == 0 && device_storage != 0)) {
-      uint32_t storage = std::min(
-          num_arenas,
-          device_count + device_count / k_device_storage_headroom_divisor);
-      cuda->fit_arenas(storage, num_device_arenas);
-      device_storage = storage;
-    }
+    cuda->fit_arenas(device_count);
     uint32_t uploaded = 0;
     for (uint32_t arena = num_device_arenas; arena < device_count; ++arena) {
       cuda->upload(arena, 1, &host[uploaded++]);
@@ -892,9 +883,8 @@ ArenaBatch::ArenaBatch(Backend backend, std::shared_ptr<const MeshSet> meshes,
   im.staged_mask.assign(num_slots, 0);
   if (backend != Backend::Cpu) {
 #ifdef RSC_HAS_CUDA
-    im.device_storage = im.num_device_arenas;
-    im.cuda = std::make_unique<rsc::CudaBatch>(*im.st, im.device_storage,
-                                               im.num_cars);
+    im.cuda = std::make_unique<rsc::CudaBatch>(
+        *im.st, device_capacity, im.num_device_arenas, im.num_cars);
     im.cuda->set_active(im.num_device_arenas);
     constexpr uint32_t chunk = 64;
     std::vector<rsc::Arena> staging(chunk);

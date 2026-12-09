@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include <cuda.h>
 #include <cuda_runtime.h>
 
 #include "rocketsim_cuda/convert.hpp"
@@ -25,6 +26,7 @@ constexpr uint64_t k_queued_threads_denominator = 2;
 constexpr uint32_t k_timed_launches = 64;
 constexpr uint32_t k_cost_buckets = 64;
 constexpr uint32_t k_copy_block_size = 256;
+constexpr size_t k_arena_chunk_bytes = size_t{4} << 20;
 
 uint32_t pow2_lanes(uint32_t wanted) {
   uint32_t lanes = 1;
@@ -38,6 +40,15 @@ void check(cudaError_t err, const char *what) {
   if (err != cudaSuccess) {
     throw std::runtime_error(std::string("CUDA ") + what +
                              " failed: " + cudaGetErrorString(err));
+  }
+}
+
+void check_driver(CUresult result, const char *what) {
+  if (result != CUDA_SUCCESS) {
+    const char *message = nullptr;
+    cuGetErrorString(result, &message);
+    throw std::runtime_error(std::string("CUDA ") + what + " failed: " +
+                             (message ? message : "unknown error"));
   }
 }
 
@@ -73,10 +84,87 @@ public:
 
   T *get() const { return ptr_; }
 
-  void swap(DeviceArray &other) noexcept { std::swap(ptr_, other.ptr_); }
-
 private:
   T *ptr_ = nullptr;
+};
+
+class MappedArenas {
+public:
+  MappedArenas() = default;
+  MappedArenas(const MappedArenas &) = delete;
+  MappedArenas &operator=(const MappedArenas &) = delete;
+  ~MappedArenas() {
+    for (size_t i = 0; i < chunks_.size(); ++i) {
+      cuMemUnmap(chunk_address(i), chunk_bytes_);
+      cuMemRelease(chunks_[i]);
+    }
+    if (reserved_bytes_ != 0) {
+      cuMemAddressFree(base_, reserved_bytes_);
+    }
+  }
+
+  void reserve(size_t capacity, int device) {
+    chunk_props_.type = CU_MEM_ALLOCATION_TYPE_PINNED;
+    chunk_props_.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+    chunk_props_.location.id = device;
+    access_.location = chunk_props_.location;
+    access_.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+    size_t granularity = 0;
+    check_driver(
+        cuMemGetAllocationGranularity(&granularity, &chunk_props_,
+                                      CU_MEM_ALLOC_GRANULARITY_RECOMMENDED),
+        "cuMemGetAllocationGranularity");
+    chunk_bytes_ =
+        (k_arena_chunk_bytes + granularity - 1) / granularity * granularity;
+    size_t bytes = chunks_for(capacity) * chunk_bytes_;
+    if (bytes != 0) {
+      check_driver(cuMemAddressReserve(&base_, bytes, 0, 0, 0),
+                   "cuMemAddressReserve");
+      reserved_bytes_ = bytes;
+    }
+  }
+
+  void fit(size_t count) {
+    size_t wanted = chunks_for(count);
+    while (chunks_.size() > wanted) {
+      check_driver(cuMemUnmap(chunk_address(chunks_.size() - 1), chunk_bytes_),
+                   "cuMemUnmap");
+      check_driver(cuMemRelease(chunks_.back()), "cuMemRelease");
+      chunks_.pop_back();
+    }
+    while (chunks_.size() < wanted) {
+      CUmemGenericAllocationHandle chunk = 0;
+      check_driver(cuMemCreate(&chunk, chunk_bytes_, &chunk_props_, 0),
+                   "cuMemCreate");
+      CUdeviceptr address = chunk_address(chunks_.size());
+      CUresult mapped = cuMemMap(address, chunk_bytes_, 0, chunk, 0);
+      if (mapped != CUDA_SUCCESS) {
+        cuMemRelease(chunk);
+        check_driver(mapped, "cuMemMap");
+      }
+      chunks_.push_back(chunk);
+      check_driver(cuMemSetAccess(address, chunk_bytes_, &access_, 1),
+                   "cuMemSetAccess");
+    }
+  }
+
+  Arena *get() const { return reinterpret_cast<Arena *>(base_); }
+
+private:
+  size_t chunks_for(size_t count) const {
+    return (count * sizeof(Arena) + chunk_bytes_ - 1) / chunk_bytes_;
+  }
+
+  CUdeviceptr chunk_address(size_t chunk) const {
+    return base_ + chunk * chunk_bytes_;
+  }
+
+  CUdeviceptr base_ = 0;
+  size_t reserved_bytes_ = 0;
+  size_t chunk_bytes_ = 0;
+  CUmemAllocationProp chunk_props_ = {};
+  CUmemAccessDesc access_ = {};
+  std::vector<CUmemGenericAllocationHandle> chunks_;
 };
 
 struct DeviceMesh {
@@ -274,7 +362,7 @@ struct CudaBatch::Impl {
   DeviceArray<Aabb> pad_aabbs;
   DeviceArray<BvhWideNode> pad_nodes;
   DeviceArray<BvhWideLeaf> pad_leaves;
-  DeviceArray<Arena> arenas;
+  MappedArenas arenas;
   DeviceArray<StepScratch> scratch;
   size_t scratch_capacity = 0;
   DeviceArray<TeamSatScratch> team_sat;
@@ -358,14 +446,13 @@ struct CudaBatch::Impl {
           "cudaOccupancyMaxActiveBlocksPerMultiprocessor");
     slot_blocks =
         std::min(blocks, static_cast<uint32_t>(fitting_blocks) * sm_count);
-    if (slot_blocks > team_sat_capacity ||
-        (slot_blocks == 0 && team_sat_capacity != 0)) {
+    if (slot_blocks != team_sat_capacity) {
       team_sat.allocate(slot_blocks);
       team_sat_capacity = slot_blocks;
     }
     size_t slots =
         static_cast<size_t>(slot_blocks) * (block_size / lanes_per_arena);
-    if (slots > scratch_capacity || (slots == 0 && scratch_capacity != 0)) {
+    if (slots != scratch_capacity) {
       scratch.allocate(slots);
       scratch_capacity = slots;
       if (slots != 0) {
@@ -386,7 +473,7 @@ struct CudaBatch::Impl {
     }
   }
 
-  Impl(const HostStatic &st, uint32_t n, uint32_t cars)
+  Impl(const HostStatic &st, uint32_t capacity, uint32_t n, uint32_t cars)
       : num_arenas(n), lanes_per_arena(1) {
     check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
           "cudaStreamCreate");
@@ -433,9 +520,10 @@ struct CudaBatch::Impl {
       view.pads.bvh.leaves = pad_leaves.get();
     }
     device_view.upload(&view, 1);
-    arenas.allocate(n);
     next_block.allocate(1);
     check(cudaGetDevice(&device), "cudaGetDevice");
+    arenas.reserve(capacity, device);
+    arenas.fit(n);
     int device_sms = 0;
     check(cudaDeviceGetAttribute(&device_sms, cudaDevAttrMultiProcessorCount,
                                  device),
@@ -487,9 +575,9 @@ void release_pinned(void *pointer) noexcept {
   }
 }
 
-CudaBatch::CudaBatch(const HostStatic &st, uint32_t num_arenas,
-                     uint32_t num_cars)
-    : impl_(std::make_unique<Impl>(st, num_arenas, num_cars)) {}
+CudaBatch::CudaBatch(const HostStatic &st, uint32_t capacity,
+                     uint32_t num_arenas, uint32_t num_cars)
+    : impl_(std::make_unique<Impl>(st, capacity, num_arenas, num_cars)) {}
 
 CudaBatch::~CudaBatch() = default;
 
@@ -740,17 +828,9 @@ void CudaBatch::step(uint32_t ticks) {
 
 void CudaBatch::set_active(uint32_t count) { impl_->configure(count); }
 
-void CudaBatch::fit_arenas(uint32_t capacity, uint32_t kept) {
-  Impl &im = *impl_;
-  DeviceArray<Arena> fitted;
-  fitted.allocate(capacity);
-  if (kept != 0) {
-    check(cudaMemcpyAsync(fitted.get(), im.arenas.get(), sizeof(Arena) * kept,
-                          cudaMemcpyDeviceToDevice, im.stream),
-          "arena move");
-  }
+void CudaBatch::fit_arenas(uint32_t count) {
   sync();
-  im.arenas.swap(fitted);
+  impl_->arenas.fit(count);
 }
 
 StepTiming CudaBatch::take_step_timing() {

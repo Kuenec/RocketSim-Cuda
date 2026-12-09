@@ -80,7 +80,8 @@ if(RSC_ENABLE_CUDA)
   target_sources(rocketsim_cuda PRIVATE src/rocketsim_cuda/cuda_batch.cu
     src/rocketsim_cuda/persistent_step.cu)
   target_compile_definitions(rocketsim_cuda PUBLIC RSC_HAS_CUDA)
-  target_link_libraries(rocketsim_cuda PUBLIC CUDA::cudart)
+  target_link_libraries(rocketsim_cuda PUBLIC CUDA::cudart
+    PRIVATE CUDA::cuda_driver)
 endif()
 
 add_library(rocketsim_cuda_c SHARED src/rocketsim_cuda/c_api.cpp)

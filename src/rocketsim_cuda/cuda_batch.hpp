@@ -47,7 +47,8 @@ struct StepTiming {
 
 class CudaBatch {
 public:
-  CudaBatch(const HostStatic &st, uint32_t num_arenas, uint32_t num_cars);
+  CudaBatch(const HostStatic &st, uint32_t capacity, uint32_t num_arenas,
+            uint32_t num_cars);
   ~CudaBatch();
   CudaBatch(const CudaBatch &) = delete;
   CudaBatch &operator=(const CudaBatch &) = delete;
@@ -75,7 +76,7 @@ public:
                     rocketsim_cuda::MemorySpace space);
   void step(uint32_t ticks);
   void set_active(uint32_t count);
-  void fit_arenas(uint32_t capacity, uint32_t kept);
+  void fit_arenas(uint32_t count);
   StepTiming take_step_timing();
   void bind_thread() const;
   void transfer(void *dst, const void *src, size_t bytes);
