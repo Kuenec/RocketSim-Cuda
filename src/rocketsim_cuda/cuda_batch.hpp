@@ -75,6 +75,7 @@ public:
                     rocketsim_cuda::MemorySpace space);
   void step(uint32_t ticks);
   void set_active(uint32_t count);
+  void fit_arenas(uint32_t capacity, uint32_t kept);
   StepTiming take_step_timing();
   void transfer(void *dst, const void *src, size_t bytes);
   void sync();

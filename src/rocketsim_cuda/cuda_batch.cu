@@ -4,6 +4,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <cuda_runtime.h>
@@ -72,6 +73,8 @@ public:
   }
 
   T *get() const { return ptr_; }
+
+  void swap(DeviceArray &other) noexcept { std::swap(ptr_, other.ptr_); }
 
 private:
   T *ptr_ = nullptr;
@@ -750,6 +753,19 @@ void CudaBatch::step(uint32_t ticks) {
 }
 
 void CudaBatch::set_active(uint32_t count) { impl_->configure(count); }
+
+void CudaBatch::fit_arenas(uint32_t capacity, uint32_t kept) {
+  Impl &im = *impl_;
+  DeviceArray<Arena> fitted;
+  fitted.allocate(capacity);
+  if (kept != 0) {
+    check(cudaMemcpyAsync(fitted.get(), im.arenas.get(), sizeof(Arena) * kept,
+                          cudaMemcpyDeviceToDevice, im.stream),
+          "arena move");
+  }
+  sync();
+  im.arenas.swap(fitted);
+}
 
 StepTiming CudaBatch::take_step_timing() {
   Impl &im = *impl_;
