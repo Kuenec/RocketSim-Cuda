@@ -314,6 +314,7 @@ struct CudaBatch::Impl {
   ArenaStatic view;
   DeviceArray<ArenaStatic> device_view;
   cudaStream_t stream = nullptr;
+  int device = 0;
   uint32_t block_size = 1;
   uint32_t blocks = 0;
   uint32_t slot_blocks = 0;
@@ -448,7 +449,6 @@ struct CudaBatch::Impl {
     device_view.upload(&view, 1);
     arenas.allocate(n);
     next_block.allocate(1);
-    int device = 0;
     check(cudaGetDevice(&device), "cudaGetDevice");
     int device_sms = 0;
     check(cudaDeviceGetAttribute(&device_sms, cudaDevAttrMultiProcessorCount,
@@ -779,6 +779,10 @@ StepTiming CudaBatch::take_step_timing() {
   }
   im.timed_launches = 0;
   return out;
+}
+
+void CudaBatch::bind_thread() const {
+  check(cudaSetDevice(impl_->device), "cudaSetDevice");
 }
 
 void CudaBatch::transfer(void *dst, const void *src, size_t bytes) {

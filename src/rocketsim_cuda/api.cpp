@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -81,13 +82,54 @@ void send_rows(rsc::CudaBatch &cuda, T *device, const T *rows, size_t count) {
   }
 }
 
-struct HostStaging {
+struct StateRows {
   rsc::PinnedRows<ArenaInfo> infos;
   rsc::PinnedRows<BallState> balls;
   rsc::PinnedRows<CarState> cars;
   rsc::PinnedRows<PadStateView> pads;
   rsc::PinnedRows<TileStates> tiles;
   rsc::PinnedRows<EventCounts> counts;
+
+  StateBuffers reserve(const StateBuffers &device, size_t arenas,
+                       uint32_t num_cars, uint32_t num_pads) {
+    StateBuffers rows;
+    rows.infos = host_rows(infos, device.infos, arenas);
+    rows.balls = host_rows(balls, device.balls, arenas);
+    rows.cars = host_rows(cars, device.cars, arenas * num_cars);
+    rows.pads = host_rows(pads, device.pads, arenas * num_pads);
+    rows.tiles = host_rows(tiles, device.tiles, arenas);
+    rows.event_counts = host_rows(counts, device.event_counts, arenas);
+    return rows;
+  }
+};
+
+void send_state_rows(rsc::CudaBatch &cuda, const StateBuffers &device,
+                     const StateBuffers &rows, size_t arenas, uint32_t num_cars,
+                     uint32_t num_pads) {
+  send_rows(cuda, device.infos, rows.infos, arenas);
+  send_rows(cuda, device.balls, rows.balls, arenas);
+  send_rows(cuda, device.cars, rows.cars, arenas * num_cars);
+  send_rows(cuda, device.pads, rows.pads, arenas * num_pads);
+  send_rows(cuda, device.tiles, rows.tiles, arenas);
+  send_rows(cuda, device.event_counts, rows.event_counts, arenas);
+}
+
+struct StepExport {
+  rsc::CudaBatch *cuda;
+  StateBuffers device;
+  StateBuffers rows;
+  size_t arenas;
+  uint32_t num_cars;
+  uint32_t num_pads;
+
+  void send() const {
+    cuda->bind_thread();
+    send_state_rows(*cuda, device, rows, arenas, num_cars, num_pads);
+  }
+};
+
+struct HostStaging {
+  StateRows state;
   rsc::PinnedRows<CarControls> controls;
   rsc::PinnedRows<uint8_t> mask;
   rsc::PinnedRows<uint64_t> seeds;
@@ -145,6 +187,9 @@ struct StepJob {
   uint32_t delay_ticks;
   const rsc::CarControls *delayed;
   uint32_t num_cars;
+#ifdef RSC_HAS_CUDA
+  const StepExport *exported = nullptr;
+#endif
 };
 
 struct ExportJob {
@@ -205,6 +250,8 @@ public:
       job_ = job;
       next_.store(0, std::memory_order_relaxed);
       pending_ = static_cast<uint32_t>(workers_.size());
+      collecting_ = false;
+      sent_ = false;
       started_ = std::chrono::steady_clock::now();
       finished_ = started_;
       ++generation_;
@@ -217,10 +264,20 @@ public:
     if (!running_) {
       return 0.0;
     }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      collecting_ = true;
+    }
     run_share(0, job_);
     std::unique_lock<std::mutex> lock(mutex_);
     done_.wait(lock, [this] { return pending_ == 0; });
     running_ = false;
+    if (failure_) {
+      std::rethrow_exception(std::exchange(failure_, nullptr));
+    }
+    if (!sent_) {
+      std::visit(Sender{}, job_);
+    }
     return std::chrono::duration<double, std::milli>(finished_ - started_)
         .count();
   }
@@ -244,6 +301,12 @@ private:
           }
           pool.step(a, *pool.scratch_[worker], job.ticks - job.delay_ticks);
         }
+#ifdef RSC_HAS_CUDA
+        if (job.exported) {
+          convert::export_arena(pool.view_, a, static_cast<uint32_t>(i),
+                                job.exported->rows);
+        }
+#endif
         ++done;
       }
       return done;
@@ -258,6 +321,18 @@ private:
       }
       return done;
     }
+  };
+
+  struct Sender {
+    void operator()(const StepJob &job) const {
+#ifdef RSC_HAS_CUDA
+      if (job.exported) {
+        job.exported->send();
+      }
+#endif
+    }
+
+    void operator()(const ExportJob &) const {}
   };
 
   void step(rsc::Arena &a, rsc::StepScratch &scratch, uint32_t ticks) const {
@@ -300,7 +375,19 @@ private:
       }
       run_share(worker, job);
       {
-        std::lock_guard<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(mutex_);
+        if (pending_ == 1 && !collecting_) {
+          sent_ = true;
+          lock.unlock();
+          std::exception_ptr failure;
+          try {
+            std::visit(Sender{}, job);
+          } catch (...) {
+            failure = std::current_exception();
+          }
+          lock.lock();
+          failure_ = failure;
+        }
         --pending_;
       }
       done_.notify_one();
@@ -321,6 +408,9 @@ private:
   std::atomic<size_t> next_ = 0;
   uint64_t generation_ = 0;
   uint32_t pending_ = 0;
+  bool collecting_ = false;
+  bool sent_ = false;
+  std::exception_ptr failure_;
   std::chrono::steady_clock::time_point started_;
   std::chrono::steady_clock::time_point finished_;
   bool running_ = false;
@@ -358,6 +448,8 @@ struct ArenaBatch::Impl {
 #ifdef RSC_HAS_CUDA
   std::unique_ptr<rsc::CudaBatch> cuda;
   HostStaging staging;
+  StateRows step_rows;
+  std::optional<StepExport> step_export;
 #endif
 
   bool on_device() const {
@@ -435,9 +527,7 @@ struct ArenaBatch::Impl {
 
   void export_range(const StateBuffers &out, uint32_t first, uint32_t count,
                     MemorySpace space) {
-    if (out.tiles && mode != GameMode::Dropshot) {
-      throw std::invalid_argument("tile states exist only in Dropshot");
-    }
+    check_tiles(out);
     if (space == MemorySpace::Device) {
       require_device(&out);
     }
@@ -470,9 +560,7 @@ struct ArenaBatch::Impl {
     }
     require_device(&out);
     require_device(mask);
-    if (out.tiles && mode != GameMode::Dropshot) {
-      throw std::invalid_argument("tile states exist only in Dropshot");
-    }
+    check_tiles(out);
 #ifdef RSC_HAS_CUDA
     if (num_device_arenas > 0) {
       flush_controls();
@@ -496,13 +584,7 @@ struct ArenaBatch::Impl {
       return;
     }
     size_t rows = arenas.size();
-    StateBuffers staged;
-    staged.infos = host_rows(staging.infos, out.infos, rows);
-    staged.balls = host_rows(staging.balls, out.balls, rows);
-    staged.cars = host_rows(staging.cars, out.cars, rows * num_cars);
-    staged.pads = host_rows(staging.pads, out.pads, rows * num_pads);
-    staged.tiles = host_rows(staging.tiles, out.tiles, rows);
-    staged.event_counts = host_rows(staging.counts, out.event_counts, rows);
+    StateBuffers staged = staging.state.reserve(out, rows, num_cars, num_pads);
     finish_cpu_step();
     for (uint32_t row = 0; row < rows; ++row) {
       convert::export_arena(st->view(), host_arena(arenas[row]), row, staged);
@@ -512,14 +594,9 @@ struct ArenaBatch::Impl {
       while (row + run < rows && arenas[row + run] == arenas[row] + run) {
         ++run;
       }
-      StateBuffers to = offset_rows(out, arenas[row], num_cars, num_pads);
-      StateBuffers from = offset_rows(staged, row, num_cars, num_pads);
-      send_rows(*cuda, to.infos, from.infos, run);
-      send_rows(*cuda, to.balls, from.balls, run);
-      send_rows(*cuda, to.cars, from.cars, static_cast<size_t>(run) * num_cars);
-      send_rows(*cuda, to.pads, from.pads, static_cast<size_t>(run) * num_pads);
-      send_rows(*cuda, to.tiles, from.tiles, run);
-      send_rows(*cuda, to.event_counts, from.event_counts, run);
+      send_state_rows(*cuda, offset_rows(out, arenas[row], num_cars, num_pads),
+                      offset_rows(staged, row, num_cars, num_pads), run,
+                      num_cars, num_pads);
       row += run;
     }
     cuda->sync();
@@ -545,22 +622,9 @@ struct ArenaBatch::Impl {
       return;
     }
 #ifdef RSC_HAS_CUDA
-    size_t car_rows = static_cast<size_t>(count) * num_cars;
-    size_t pad_rows = static_cast<size_t>(count) * num_pads;
-    StateBuffers rows;
-    rows.infos = host_rows(staging.infos, out.infos, count);
-    rows.balls = host_rows(staging.balls, out.balls, count);
-    rows.cars = host_rows(staging.cars, out.cars, car_rows);
-    rows.pads = host_rows(staging.pads, out.pads, pad_rows);
-    rows.tiles = host_rows(staging.tiles, out.tiles, count);
-    rows.event_counts = host_rows(staging.counts, out.event_counts, count);
+    StateBuffers rows = staging.state.reserve(out, count, num_cars, num_pads);
     export_rows(rows, first, count);
-    send_rows(*cuda, out.infos, rows.infos, count);
-    send_rows(*cuda, out.balls, rows.balls, count);
-    send_rows(*cuda, out.cars, rows.cars, car_rows);
-    send_rows(*cuda, out.pads, rows.pads, pad_rows);
-    send_rows(*cuda, out.tiles, rows.tiles, count);
-    send_rows(*cuda, out.event_counts, rows.event_counts, count);
+    send_state_rows(*cuda, out, rows, count, num_cars, num_pads);
     cuda->sync();
 #endif
   }
@@ -587,7 +651,17 @@ struct ArenaBatch::Impl {
     host_arena(arena).cars[car].state.controls = convert::to_internal(c);
   }
 
-  void launch_step(uint32_t ticks) {
+  void check_tiles(const StateBuffers &out) const {
+    if (out.tiles && mode != GameMode::Dropshot) {
+      throw std::invalid_argument("tile states exist only in Dropshot");
+    }
+  }
+
+  void launch_step(uint32_t ticks, const StateBuffers *exported) {
+    if (exported) {
+      require_device(exported);
+      check_tiles(*exported);
+    }
     finish_cpu_step();
     const uint32_t delay = controls_delay;
     controls_delay = 0;
@@ -603,11 +677,28 @@ struct ArenaBatch::Impl {
     if (num_device_arenas > 0) {
       flush_controls();
       cuda->step(ticks);
+      if (exported) {
+        cuda->export_state(*exported, 0, num_device_arenas, nullptr, num_cars,
+                           num_pads, MemorySpace::Device);
+      }
     }
 #endif
     if (cpu_pool && !host.empty()) {
-      cpu_pool->launch(StepJob{
-          ticks, delay, delay > 0 ? delayed_host.data() : nullptr, num_cars});
+      StepJob job{ticks, delay, delay > 0 ? delayed_host.data() : nullptr,
+                  num_cars};
+#ifdef RSC_HAS_CUDA
+      if (exported) {
+        step_export = StepExport{
+            cuda.get(),
+            offset_rows(*exported, num_device_arenas, num_cars, num_pads),
+            step_rows.reserve(*exported, host.size(), num_cars, num_pads),
+            host.size(),
+            num_cars,
+            num_pads};
+        job.exported = &*step_export;
+      }
+#endif
+      cpu_pool->launch(job);
       cpu_step_launched = std::chrono::steady_clock::now();
       cpu_step_running = true;
     }
@@ -628,6 +719,12 @@ struct ArenaBatch::Impl {
       balance_collect_ms += collect_ms;
       ++balance_cpu_steps;
     }
+#ifdef RSC_HAS_CUDA
+    if (step_export) {
+      cuda->sync();
+      step_export.reset();
+    }
+#endif
   }
 
   void wait_idle() {
@@ -976,7 +1073,7 @@ void ArenaBatch::set_states_masked(const uint8_t *mask, const BallState *balls,
     uint8_t *mask_rows = im.staging.mask.reserve(count);
     im.cuda->transfer(mask_rows, host_mask, count);
     host_mask = mask_rows;
-    BallState *ball_rows = im.staging.balls.reserve(count);
+    BallState *ball_rows = im.staging.state.balls.reserve(count);
     im.cuda->transfer(ball_rows, host_balls, sizeof(BallState) * count);
     host_balls = ball_rows;
     if (car_rows != 0) {
@@ -1025,11 +1122,19 @@ void *ArenaBatch::cuda_stream() const {
 }
 
 void ArenaBatch::step(uint32_t ticks) {
-  impl_->launch_step(ticks);
+  impl_->launch_step(ticks, nullptr);
   impl_->wait_idle();
 }
 
-void ArenaBatch::step_async(uint32_t ticks) { impl_->launch_step(ticks); }
+void ArenaBatch::step_async(uint32_t ticks) {
+  impl_->launch_step(ticks, nullptr);
+}
+
+void ArenaBatch::step_export_async(uint32_t ticks, const StateBuffers &out) {
+  impl_->launch_step(ticks, &out);
+}
+
+void ArenaBatch::collect_step_export() { impl_->finish_cpu_step(); }
 
 void ArenaBatch::sync() { impl_->wait_idle(); }
 

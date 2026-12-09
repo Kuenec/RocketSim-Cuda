@@ -77,6 +77,7 @@ public:
   void set_active(uint32_t count);
   void fit_arenas(uint32_t capacity, uint32_t kept);
   StepTiming take_step_timing();
+  void bind_thread() const;
   void transfer(void *dst, const void *src, size_t bytes);
   void sync();
   void *stream() const;

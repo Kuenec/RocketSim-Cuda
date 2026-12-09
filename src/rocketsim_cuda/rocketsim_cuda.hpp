@@ -513,6 +513,8 @@ public:
 
   void step(uint32_t ticks);
   void step_async(uint32_t ticks);
+  void step_export_async(uint32_t ticks, const StateBuffers &out);
+  void collect_step_export();
   void sync();
 
   ArenaState get_arena_state(uint32_t arena);
