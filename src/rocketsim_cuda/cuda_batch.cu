@@ -359,18 +359,21 @@ struct CudaBatch::Impl {
           "cudaOccupancyMaxActiveBlocksPerMultiprocessor");
     slot_blocks =
         std::min(blocks, static_cast<uint32_t>(fitting_blocks) * sm_count);
-    if (slot_blocks > team_sat_capacity) {
+    if (slot_blocks > team_sat_capacity ||
+        (slot_blocks == 0 && team_sat_capacity != 0)) {
       team_sat.allocate(slot_blocks);
       team_sat_capacity = slot_blocks;
     }
     size_t slots =
         static_cast<size_t>(slot_blocks) * (block_size / lanes_per_arena);
-    if (slots > scratch_capacity) {
+    if (slots > scratch_capacity || (slots == 0 && scratch_capacity != 0)) {
       scratch.allocate(slots);
-      check(cudaMemsetAsync(scratch.get(), 0, sizeof(StepScratch) * slots,
-                            stream),
-            "scratch reset");
       scratch_capacity = slots;
+      if (slots != 0) {
+        check(cudaMemsetAsync(scratch.get(), 0, sizeof(StepScratch) * slots,
+                              stream),
+              "scratch reset");
+      }
     }
     if (blocks > block_capacity) {
       block_order.allocate(blocks);
