@@ -19,7 +19,6 @@ namespace {
 
 constexpr uint32_t k_max_block_size = 32;
 constexpr uint32_t k_target_blocks_per_sm = 4;
-constexpr size_t k_callee_stack_headroom = 1024;
 constexpr uint32_t k_max_lanes_per_arena = 32;
 constexpr uint64_t k_queued_threads_numerator = 5;
 constexpr uint64_t k_queued_threads_denominator = 2;
@@ -389,22 +388,6 @@ struct CudaBatch::Impl {
 
   Impl(const HostStatic &st, uint32_t n, uint32_t cars)
       : num_arenas(n), lanes_per_arena(1) {
-    cudaFuncAttributes resident_attrs{};
-    check(cudaFuncGetAttributes(&resident_attrs, resident_step_kernel),
-          "cudaFuncGetAttributes");
-    cudaFuncAttributes persistent_attrs{};
-    check(cudaFuncGetAttributes(&persistent_attrs, persistent_step_kernel),
-          "cudaFuncGetAttributes");
-    size_t stack_bytes = std::max(resident_attrs.localSizeBytes,
-                                  persistent_attrs.localSizeBytes) +
-                         k_callee_stack_headroom;
-    size_t current_stack = 0;
-    check(cudaDeviceGetLimit(&current_stack, cudaLimitStackSize),
-          "cudaDeviceGetLimit");
-    if (current_stack < stack_bytes) {
-      check(cudaDeviceSetLimit(cudaLimitStackSize, stack_bytes),
-            "cudaDeviceSetLimit");
-    }
     check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
           "cudaStreamCreate");
     view = st.view();
