@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <cuda.h>
@@ -84,8 +85,47 @@ public:
 
   T *get() const { return ptr_; }
 
+  void swap(DeviceArray &other) noexcept { std::swap(ptr_, other.ptr_); }
+
 private:
   T *ptr_ = nullptr;
+};
+
+bool maps_device_memory(int device) {
+  CUdevice handle = 0;
+  check_driver(cuDeviceGet(&handle, device), "cuDeviceGet");
+  int supported = 0;
+  check_driver(cuDeviceGetAttribute(
+                   &supported,
+                   CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED,
+                   handle),
+               "cuDeviceGetAttribute");
+  return supported != 0;
+}
+
+class ReallocatedArenas {
+public:
+  void fit(size_t count) {
+    if (count == count_) {
+      return;
+    }
+    DeviceArray<Arena> fitted;
+    fitted.allocate(count);
+    size_t kept = std::min(count, count_);
+    if (kept != 0) {
+      check(cudaMemcpy(fitted.get(), arenas_.get(), kept * sizeof(Arena),
+                       cudaMemcpyDeviceToDevice),
+            "arena move");
+    }
+    arenas_.swap(fitted);
+    count_ = count;
+  }
+
+  Arena *get() const { return arenas_.get(); }
+
+private:
+  DeviceArray<Arena> arenas_;
+  size_t count_ = 0;
 };
 
 class MappedArenas {
@@ -362,7 +402,16 @@ struct CudaBatch::Impl {
   DeviceArray<Aabb> pad_aabbs;
   DeviceArray<BvhWideNode> pad_nodes;
   DeviceArray<BvhWideLeaf> pad_leaves;
-  MappedArenas arenas;
+  std::variant<ReallocatedArenas, MappedArenas> arenas;
+
+  Arena *arena_rows() const {
+    return std::visit([](const auto &held) { return held.get(); }, arenas);
+  }
+
+  void fit_arenas(size_t count) {
+    std::visit([count](auto &held) { held.fit(count); }, arenas);
+  }
+
   DeviceArray<StepScratch> scratch;
   size_t scratch_capacity = 0;
   DeviceArray<TeamSatScratch> team_sat;
@@ -522,8 +571,10 @@ struct CudaBatch::Impl {
     device_view.upload(&view, 1);
     next_block.allocate(1);
     check(cudaGetDevice(&device), "cudaGetDevice");
-    arenas.reserve(capacity, device);
-    arenas.fit(n);
+    if (maps_device_memory(device)) {
+      arenas.emplace<MappedArenas>().reserve(capacity, device);
+    }
+    fit_arenas(n);
     int device_sms = 0;
     check(cudaDeviceGetAttribute(&device_sms, cudaDevAttrMultiProcessorCount,
                                  device),
@@ -582,7 +633,7 @@ CudaBatch::CudaBatch(const HostStatic &st, uint32_t capacity,
 CudaBatch::~CudaBatch() = default;
 
 void CudaBatch::upload(uint32_t first, uint32_t count, const Arena *src) {
-  check(cudaMemcpyAsync(impl_->arenas.get() + first, src, sizeof(Arena) * count,
+  check(cudaMemcpyAsync(impl_->arena_rows() + first, src, sizeof(Arena) * count,
                         cudaMemcpyHostToDevice, impl_->stream),
         "arena upload");
 }
@@ -593,7 +644,7 @@ void CudaBatch::download(uint32_t arena, Arena &dst) {
 
 void CudaBatch::read(uint32_t arena, size_t offset, size_t size, void *dst) {
   const char *src =
-      reinterpret_cast<const char *>(impl_->arenas.get() + arena) + offset;
+      reinterpret_cast<const char *>(impl_->arena_rows() + arena) + offset;
   check(cudaMemcpyAsync(dst, src, size, cudaMemcpyDeviceToHost, impl_->stream),
         "arena read");
   sync();
@@ -601,7 +652,7 @@ void CudaBatch::read(uint32_t arena, size_t offset, size_t size, void *dst) {
 
 void CudaBatch::apply_op(uint32_t arena, const ArenaOp &op) {
   op_kernel<<<1, 1, 0, impl_->stream>>>(impl_->device_view.get(),
-                                        impl_->arenas.get() + arena, op);
+                                        impl_->arena_rows() + arena, op);
   check(cudaGetLastError(), "arena op kernel launch");
 }
 
@@ -623,7 +674,7 @@ void CudaBatch::apply_staged_controls(
                         impl_->stream),
         "controls mask upload");
   controls_kernel<<<grid_for(total, 256), 256, 0, impl_->stream>>>(
-      impl_->arenas.get(), d_controls, d_mask, cars_per_arena, total);
+      impl_->arena_rows(), d_controls, d_mask, cars_per_arena, total);
   check(cudaGetLastError(), "controls kernel launch");
 }
 
@@ -634,7 +685,7 @@ void CudaBatch::set_controls_device(const rocketsim_cuda::CarControls *controls,
     return;
   }
   controls_kernel<<<grid_for(total, 256), 256, 0, impl_->stream>>>(
-      impl_->arenas.get(), controls, nullptr, cars_per_arena, total);
+      impl_->arena_rows(), controls, nullptr, cars_per_arena, total);
   check(cudaGetLastError(), "controls kernel launch");
 }
 
@@ -679,7 +730,7 @@ void CudaBatch::reset_kickoff_masked(const uint8_t *mask, const uint64_t *seeds,
     }
   }
   kickoff_kernel<<<grid_for(n, 64), 64, 0, impl_->stream>>>(
-      impl_->device_view.get(), impl_->arenas.get(), n, d_mask, d_seeds);
+      impl_->device_view.get(), impl_->arena_rows(), n, d_mask, d_seeds);
   check(cudaGetLastError(), "kickoff kernel launch");
 }
 
@@ -718,7 +769,7 @@ void CudaBatch::set_states_masked(const uint8_t *mask,
     d_cars = c;
   }
   set_state_kernel<<<grid_for(n, 64), 64, 0, im.stream>>>(
-      im.device_view.get(), im.arenas.get(), n, d_mask, d_balls, d_cars,
+      im.device_view.get(), im.arena_rows(), n, d_mask, d_balls, d_cars,
       cars_per_arena);
   check(cudaGetLastError(), "set state kernel launch");
 }
@@ -757,7 +808,7 @@ void CudaBatch::export_state(const rocketsim_cuda::StateBuffers &out,
                          : nullptr;
   }
   export_kernel<<<grid_for(count, 64), 64, 0, im.stream>>>(
-      im.device_view.get(), im.arenas.get(), first, count, mask, target);
+      im.device_view.get(), im.arena_rows(), first, count, mask, target);
   check(cudaGetLastError(), "export kernel launch");
   if (!host) {
     return;
@@ -780,13 +831,13 @@ static void launch_ticks(CudaBatch::Impl &im, uint32_t ticks,
         im.next_block.get());
     check(cudaGetLastError(), "order kernel launch");
     persistent_step_kernel<<<im.slot_blocks, im.block_size, 0, im.stream>>>(
-        im.device_view.get(), im.arenas.get(), im.scratch.get(),
+        im.device_view.get(), im.arena_rows(), im.scratch.get(),
         im.team_sat.get(), im.num_arenas, im.lanes_per_arena, ticks,
         reset_counters, im.blocks, im.block_order.get(), im.block_cycles.get(),
         im.next_block.get());
   } else {
     resident_step_kernel<<<im.blocks, im.block_size, 0, im.stream>>>(
-        im.device_view.get(), im.arenas.get(), im.scratch.get(),
+        im.device_view.get(), im.arena_rows(), im.scratch.get(),
         im.team_sat.get(), im.num_arenas, im.lanes_per_arena, ticks,
         reset_counters);
   }
@@ -809,7 +860,7 @@ void CudaBatch::step(uint32_t ticks) {
     uint32_t total = im.num_arenas * im.queued_cars_per_arena;
     launch_ticks(im, im.queued_after, true);
     controls_kernel<<<grid_for(total, 256), 256, 0, im.stream>>>(
-        im.arenas.get(), im.queued_controls.get(), nullptr,
+        im.arena_rows(), im.queued_controls.get(), nullptr,
         im.queued_cars_per_arena, total);
     check(cudaGetLastError(), "queued controls kernel launch");
     if (ticks > im.queued_after) {
@@ -830,7 +881,7 @@ void CudaBatch::set_active(uint32_t count) { impl_->configure(count); }
 
 void CudaBatch::fit_arenas(uint32_t count) {
   sync();
-  impl_->arenas.fit(count);
+  impl_->fit_arenas(count);
 }
 
 StepTiming CudaBatch::take_step_timing() {
@@ -904,7 +955,7 @@ void CudaBatch::copy_from(const CudaBatch &src, const uint32_t *src_arenas,
         "copy destination upload");
   if (!overlap) {
     copy_arenas_kernel<<<kept, k_copy_block_size, 0, im.stream>>>(
-        src.impl_->arenas.get(), im.arenas.get(), from_device, to_device);
+        src.impl_->arena_rows(), im.arena_rows(), from_device, to_device);
     check(cudaGetLastError(), "arena copy kernel launch");
     sync();
     return;
@@ -912,10 +963,10 @@ void CudaBatch::copy_from(const CudaBatch &src, const uint32_t *src_arenas,
   DeviceArray<Arena> staging;
   staging.allocate(kept);
   copy_arenas_kernel<<<kept, k_copy_block_size, 0, im.stream>>>(
-      im.arenas.get(), staging.get(), from_device, nullptr);
+      im.arena_rows(), staging.get(), from_device, nullptr);
   check(cudaGetLastError(), "arena gather kernel launch");
   copy_arenas_kernel<<<kept, k_copy_block_size, 0, im.stream>>>(
-      staging.get(), im.arenas.get(), nullptr, to_device);
+      staging.get(), im.arena_rows(), nullptr, to_device);
   check(cudaGetLastError(), "arena scatter kernel launch");
   sync();
 }
