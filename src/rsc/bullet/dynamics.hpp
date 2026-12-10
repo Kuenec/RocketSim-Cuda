@@ -243,19 +243,9 @@ RS_HDI void solver_setup(World &w, SolverScratch &sc, float time_step) {
   }
 }
 
-RS_HDI bool solver_has_car_car_row(const SolverScratch &sc) {
-  for (int i = 0; i < sc.num_contacts; ++i) {
-    if (sc.contacts[i].is_car_car) {
-      return true;
-    }
-  }
-  return false;
-}
-
 RS_HDI void solver_split_iterations(World &w, SolverScratch &sc) {
-  bool skip = w.a->skip_separated_special_rows;
   int row_count = sc.num_contacts;
-  if (!skip && solver_has_car_car_row(sc)) {
+  if (!w.a->skip_separated_special_rows) {
     for (int it = 0; it < k_solver_iterations; ++it) {
       bool changed = false;
       for (int i = 0; i < row_count; ++i) {
@@ -284,9 +274,7 @@ RS_HDI void solver_split_iterations(World &w, SolverScratch &sc) {
       }
       SolverConstraint &c = sc.contacts[i];
       float residual =
-          skip ? c.resolve_split_one_dynamic(sc.bodies[c.solver_body_id_a])
-               : c.resolve_split_two(sc.bodies[c.solver_body_id_a],
-                                     sc.bodies[c.solver_body_id_b]);
+          c.resolve_split_one_dynamic(sc.bodies[c.solver_body_id_a]);
       if (residual * residual == 0.0f) {
         sc.split_should_run[i] = false;
         --remaining;
