@@ -427,10 +427,13 @@ RS_HD void car_suspension_strengths(float inv_mass, float front_x_bt,
 }
 
 RS_HD void car_sync_state_to_body(Car &car, RigidBody &rb) {
-  rb.set_world_trans(
-      {car.state.phys.rot_mat, car.state.phys.pos * consts::uu_to_bt});
+  Vec3A pos_bt = consts::uu_to_bt_round_trip_vec(car.state.phys.pos);
+  Vec3A vel_bt = consts::uu_to_bt_round_trip_vec(car.state.phys.vel);
+  car.state.phys.pos = pos_bt * consts::bt_to_uu;
+  car.state.phys.vel = vel_bt * consts::bt_to_uu;
+  rb.set_world_trans({car.state.phys.rot_mat, pos_bt});
   rb.interp_world_trans = rb.world_trans;
-  rb.lin_vel = consts::uu_to_bt_round_trip_vec(car.state.phys.vel);
+  rb.lin_vel = vel_bt;
   rb.ang_vel = car.state.phys.ang_vel;
   rb.clear_accum_vels();
   rb.update_inertia_tensor();
