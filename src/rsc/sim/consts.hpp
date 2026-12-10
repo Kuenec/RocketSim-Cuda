@@ -409,11 +409,6 @@ RS_HD const LinearPieceCurve<6> &steer_angle_from_speed_threewheel() {
   static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
   return c;
 }
-RS_HD const LinearPieceCurve<2> &three_wheel_steer_deg() {
-  static constexpr float pts[2][2] = {{0.0f, 19.62227f}, {2300.0f, 1.9959354f}};
-  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
-  return c;
-}
 RS_HD const LinearPieceCurve<6> &plank_steer_angle_from_speed() {
   static constexpr float pts[6][2] = {
       {0.0f, 0.529582f},    {500.0f, 0.317619f},  {1000.0f, 0.181425f},
@@ -428,6 +423,39 @@ RS_HD const LinearPieceCurve<2> &powerslide_steer_angle_from_speed() {
 }
 RS_HD const LinearPieceCurve<2> &plank_powerslide_steer_angle_from_speed() {
   static constexpr float pts[2][2] = {{0.0f, 0.389930f}, {2500.0f, 0.125785f}};
+  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
+  return c;
+}
+RS_HD const LinearPieceCurve<6> &steer_angle_from_speed_deg() {
+  static constexpr float pts[6][2] = {
+      {0.0f, 30.57051f},    {500.0f, 18.294262f}, {1000.0f, 10.42957f},
+      {1500.0f, 6.055888f}, {1750.0f, 4.874049f}, {3000.0f, 1.9791787f}};
+  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
+  return c;
+}
+RS_HD const LinearPieceCurve<6> &steer_angle_from_speed_threewheel_deg() {
+  static constexpr float pts[6][2] = {
+      {0.0f, 19.62227f},     {2300.0f, 1.9959354f}, {2300.0f, 1.9959354f},
+      {2300.0f, 1.9959354f}, {2300.0f, 1.9959354f}, {2300.0f, 1.9959354f}};
+  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
+  return c;
+}
+RS_HD const LinearPieceCurve<6> &plank_steer_angle_from_speed_deg() {
+  static constexpr float pts[6][2] = {
+      {0.0f, 30.34271f},     {500.0f, 18.198126f},  {1000.0f, 10.39484f},
+      {1500.0f, 6.0434985f}, {1750.0f, 4.8659034f}, {3000.0f, 1.9777875f}};
+  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
+  return c;
+}
+RS_HD const LinearPieceCurve<2> &powerslide_steer_angle_from_speed_deg() {
+  static constexpr float pts[2][2] = {{0.0f, 22.478458f},
+                                      {2500.0f, 7.2243114f}};
+  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
+  return c;
+}
+RS_HD const LinearPieceCurve<2> &plank_powerslide_steer_angle_from_speed_deg() {
+  static constexpr float pts[2][2] = {{0.0f, 22.341326f},
+                                      {2500.0f, 7.2069387f}};
   static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
   return c;
 }
