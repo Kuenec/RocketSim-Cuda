@@ -572,6 +572,7 @@ unsafe extern "C" {
     fn rsc_batch_refresh_car_contact_state(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
     fn rsc_batch_respawn_car(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
     fn rsc_batch_demolish_car(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
+    fn rsc_batch_seed_car_previous_extra_hit(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
     fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
     fn rsc_batch_sleep_ball(batch: *mut RscBatch, arena: u32) -> i32;
@@ -1255,6 +1256,13 @@ impl Batch {
         check(
             unsafe { rsc_batch_demolish_car(self.0, arena, car) },
             "rsc_batch_demolish_car",
+        )
+    }
+
+    pub fn seed_car_previous_extra_hit(&mut self, arena: u32, car: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_seed_car_previous_extra_hit(self.0, arena, car) },
+            "rsc_batch_seed_car_previous_extra_hit",
         )
     }
 

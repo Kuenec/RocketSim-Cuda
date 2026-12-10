@@ -269,6 +269,25 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
     pad_sweeps.actions = vec![(5, Action::PadApproach), (9, Action::PadKick)];
     out.push(pad_sweeps);
 
+    let mut extra_hit_seeds = base(
+        "soccar_1v1_extra_hit_seeds".into(),
+        GameMode::Soccar,
+        team_layout(1, 1, 0),
+    );
+    extra_hit_seeds.arenas = 16;
+    extra_hit_seeds.ticks = 800;
+    extra_hit_seeds.controls = ControlSource::Idle;
+    extra_hit_seeds.compare_every = 1;
+    extra_hit_seeds.seed = 543;
+    extra_hit_seeds.actions = (0..4u32)
+        .flat_map(|k| {
+            let start = 200 * k + 1;
+            std::iter::once((start, Action::BallOnRoof))
+                .chain((0..60u32).map(move |j| (start + 3 + 2 * j, Action::ExtraHitSeeds)))
+        })
+        .collect();
+    out.push(extra_hit_seeds);
+
     for (arenas, seed) in [(512usize, 6u64), (1024, 5), (2048, 3), (4096, 4), (8192, 7)] {
         let mut wide = base(
             format!("soccar_1v1_batch{arenas}"),
@@ -435,6 +454,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .map(|k| (scale(200) * k + 1, Action::BallIntoWalls))
         .collect();
     out.push(ball_into_walls);
+
+    let mut heatseeker_steering = base(
+        "heatseeker_ball_steering".into(),
+        GameMode::Heatseeker,
+        Vec::new(),
+    );
+    heatseeker_steering.arenas = 32;
+    heatseeker_steering.ticks = scale(4000);
+    heatseeker_steering.seed = 544;
+    heatseeker_steering.actions = (0..20)
+        .map(|k| (scale(200) * k + 1, Action::HeatseekerBall))
+        .collect();
+    out.push(heatseeker_steering);
 
     let mut car_on_car = base(
         "soccar_car_on_car_inertia_import".into(),

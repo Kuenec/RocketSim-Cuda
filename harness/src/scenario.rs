@@ -104,6 +104,7 @@ pub enum Action {
     RandomBall,
     BallIntoFloor,
     BallIntoWalls,
+    HeatseekerBall,
     RandomCars,
     TransplantCars,
     CloneArena,
@@ -128,6 +129,8 @@ pub enum Action {
     PadKick,
     CarsOnSideWalls,
     CarsIntoGoalBacks,
+    BallOnRoof,
+    ExtraHitSeeds,
     CarOps,
     SnapshotRoundTrip,
     CrossBatchCopy,
@@ -681,6 +684,50 @@ fn ball_into_walls(rng: &mut SplitMix) -> PhysState {
         pos: Vec3A::new(pos_x, pos_y, rng.range(93.0, 140.0)),
         rot_mat: random_rot(rng),
         vel: Vec3A::new(vel_x, vel_y, -rng.range(0.0, 1500.0)),
+        ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
+    }
+}
+
+fn heatseeker_ball(rng: &mut SplitMix, ball: &mut BallState) -> PhysState {
+    let side: i8 = if rng.below(2) == 0 { 1 } else { -1 };
+    let sy = f32::from(side);
+    ball.hs_info.y_target_dir = side;
+    ball.hs_info.cur_target_speed = rng.range(2900.0, 4600.0);
+    ball.hs_info.time_since_hit = rng.range(0.0, 2.0);
+    let (pos, vel) = if rng.below(2) == 0 {
+        let sx = if rng.below(2) == 0 { 1.0 } else { -1.0 };
+        (
+            Vec3A::new(
+                sx * rng.range(1100.0, 3000.0),
+                sy * rng.range(4200.0, 4650.0),
+                rng.range(200.0, 1400.0),
+            ),
+            Vec3A::new(
+                rng.range(-600.0, 600.0),
+                sy * rng.range(2000.0, 4000.0),
+                rng.range(-300.0, 300.0),
+            ),
+        )
+    } else {
+        let yaw = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+        let speed = rng.range(400.0, 3000.0);
+        (
+            Vec3A::new(
+                rng.range(-3000.0, 3000.0),
+                rng.range(-4000.0, 4000.0),
+                rng.range(200.0, 1600.0),
+            ),
+            Vec3A::new(
+                yaw.cos() * speed,
+                yaw.sin() * speed,
+                rng.range(-500.0, 500.0),
+            ),
+        )
+    };
+    PhysState {
+        pos,
+        rot_mat: random_rot(rng),
+        vel,
         ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
     }
 }
@@ -1266,12 +1313,16 @@ fn apply_action(
                 ours.reset_kickoff(i as u32, None)?;
             }
         }
-        Action::RandomBall | Action::BallIntoFloor | Action::BallIntoWalls => {
+        Action::RandomBall
+        | Action::BallIntoFloor
+        | Action::BallIntoWalls
+        | Action::HeatseekerBall => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 let mut ball = BallState::DEFAULT;
                 ball.phys = match action {
                     Action::BallIntoFloor => ball_into_floor(rng),
                     Action::BallIntoWalls => ball_into_walls(rng),
+                    Action::HeatseekerBall => heatseeker_ball(rng, &mut ball),
                     _ => random_phys(rng, mode),
                 };
                 arena.set_ball_state(ball);
@@ -1540,6 +1591,71 @@ fn apply_action(
             for (i, arena) in upstream.iter_mut().enumerate() {
                 car_on_car_inertia_import(arena, ours, i as u32, rng)
                     .map_err(|e| format!("car on car, arena {i} at tick {tick}: {e}"))?;
+            }
+        }
+        Action::BallOnRoof => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let rot_mat =
+                    Mat3A::from_rotation_z(rng.range(-std::f32::consts::PI, std::f32::consts::PI));
+                let ground =
+                    Vec3A::new(rng.range(-2000.0, 2000.0), rng.range(-3000.0, 3000.0), 17.0);
+                let phys = PhysState {
+                    pos: ground,
+                    rot_mat,
+                    vel: Vec3A::ZERO,
+                    ang_vel: Vec3A::ZERO,
+                };
+                let core = CarCore::grounded(phys, 0.0);
+                arena.place_car(0, core);
+                ours.set_car_state(i as u32, 0, &ffi_core(&core))?;
+                let mut ball = *arena.get_ball_state();
+                ball.phys = PhysState {
+                    pos: ground
+                        + Vec3A::new(
+                            rng.range(-12.0, 12.0),
+                            rng.range(-12.0, 12.0),
+                            rng.range(142.0, 160.0),
+                        ),
+                    rot_mat: Mat3A::IDENTITY,
+                    vel: Vec3A::new(0.0, 0.0, -rng.range(0.0, 120.0)),
+                    ang_vel: Vec3A::ZERO,
+                };
+                arena.set_ball_state(ball);
+                let mut ours_ball = ours.snapshot(i as u32)?.ball;
+                ours_ball.phys = to_ffi_phys(&ball.phys);
+                ours.set_ball_state(i as u32, &ours_ball)?;
+                arena.wake_ball();
+                ours.wake_ball(i as u32)?;
+            }
+        }
+        Action::ExtraHitSeeds => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let a = i as u32;
+                match rng.below(4) {
+                    0 => {
+                        arena.seed_car_previous_extra_hit(0);
+                        ours.seed_car_previous_extra_hit(a, 0)?;
+                    }
+                    1 => {
+                        arena.seed_car_previous_extra_hit(0);
+                        ours.seed_car_previous_extra_hit(a, 0)?;
+                        let up = *arena.get_car_state(0);
+                        arena.seed_car_state(0, up);
+                        let our = ours.snapshot(a)?.cars[0];
+                        ours.set_car_state_full(a, 0, &our)?;
+                    }
+                    2 => {
+                        let ahead = arena.tick_count() + 1 + rng.below(4);
+                        let mut up = *arena.get_car_state(0);
+                        up.last_extra_hit_tick = Some(ahead);
+                        let mut our = ours.snapshot(a)?.cars[0];
+                        our.has_last_extra_hit_tick = true;
+                        our.last_extra_hit_tick = ahead;
+                        arena.seed_car_state(0, up);
+                        ours.set_car_state_full(a, 0, &our)?;
+                    }
+                    _ => {}
+                }
             }
         }
         Action::CarsOnRoof => {
