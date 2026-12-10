@@ -10,8 +10,6 @@
 namespace rsc {
 
 inline constexpr int k_num_wheels = 4;
-
-RS_HDI int wheel_combine_order(int step) { return step ^ 1; }
 inline constexpr float k_bt_to_uu = 50.0f;
 inline constexpr float k_uu_to_bt = 1.0f / 50.0f;
 
@@ -105,6 +103,18 @@ RS_HD float resolve_single_bilateral_fake_ground(const RigidBody &body1,
   float jac_diag_ab_inv = 1.0f / jac_diag_ab;
   float rel_vel = normal.dot(vel1);
   return contact_damping * rel_vel * jac_diag_ab_inv;
+}
+
+RS_HD void wheel_impulse_parts(const RigidBody &cb, Vec3A impulse,
+                               Vec3A rel_pos, Vec3A &lin, Vec3A &ang) {
+  lin = impulse * cb.inv_mass;
+  ang = cb.inv_inertia_tensor_world.transpose_mul_vec3a(rel_pos.cross(impulse));
+}
+
+RS_HD void apply_wheel_impulse(RigidBody &cb, Vec3A impulse, Vec3A rel_pos) {
+  Vec3A lin, ang;
+  wheel_impulse_parts(cb, impulse, rel_pos, lin, ang);
+  cb.apply_impulse_parts(lin, ang, false);
 }
 
 struct WheelInfo {
@@ -269,10 +279,11 @@ struct WheelInfo {
   RS_HD Vec3A calc_friction_impulses(const RigidBody &chassis,
                                      Vec3A contact_normal, Vec3A contact_point,
                                      float time_step, float friction_scale) {
-    Vec3A axle = axle_dir.normalize_or_zero();
+    Vec3A axle = axle_dir;
     Vec3A forward_dir = contact_normal.cross(axle).normalize_or_zero();
     float side_impulse =
         resolve_single_bilateral_fake_ground(chassis, contact_point, axle);
+    float dt_scale = time_step * friction_scale;
     float rolling_friction;
     if (engine_force == 0.0f) {
       if (brake == 0.0f) {
@@ -287,14 +298,15 @@ struct WheelInfo {
           }
         }
         rolling_friction =
-            clamp_f32(-rel_vel * rolling_friction_scale, -brake, brake);
+            clamp_f32(-rel_vel * rolling_friction_scale, -brake, brake) *
+            dt_scale;
       }
     } else {
-      rolling_friction = -engine_force / friction_scale;
+      rolling_friction = -engine_force * time_step;
     }
-    Vec3A total = forward_dir * rolling_friction * long_friction +
-                  axle * side_impulse * lat_friction;
-    return total * friction_scale;
+    float roll = rolling_friction * long_friction;
+    float side = (side_impulse * dt_scale) * lat_friction;
+    return forward_dir * roll + axle * side;
   }
 
   RS_HD void update_friction_impulse(const RigidBody &chassis, float time_step,
@@ -334,15 +346,15 @@ struct WheelInfo {
 
   RS_HD void update_suspension(RigidBody &cb, Vec3A chassis_translation,
                                float delta_time) {
-    suspension_impulse(
-        chassis_translation, delta_time, [&](Vec3A impulse, Vec3A rel_pos) {
-          cb.add_linear_rel_pos_impulse(impulse, rel_pos, true, false);
-        });
+    suspension_impulse(chassis_translation, delta_time,
+                       [&](Vec3A impulse, Vec3A rel_pos) {
+                         apply_wheel_impulse(cb, impulse, rel_pos);
+                       });
   }
 
   template <typename Sink>
-  RS_HD void friction_impulse(const Affine3A &trans, float time_step,
-                              bool three_wheels, Sink &&sink) const {
+  RS_HD void friction_impulse(const Affine3A &trans, bool three_wheels,
+                              Sink &&sink) const {
     if (!has_raycast || raycast_info.impulse.length_squared() == 0.0f) {
       return;
     }
@@ -353,15 +365,14 @@ struct WheelInfo {
     if (three_wheels) {
       rel_pos -= up * (4.0f * k_uu_to_bt);
     }
-    sink(raycast_info.impulse * time_step, rel_pos);
+    sink(raycast_info.impulse, rel_pos);
   }
 
   RS_HD void apply_friction_impulses(RigidBody &cb, const Affine3A &trans,
-                                     float time_step, bool three_wheels) const {
-    friction_impulse(
-        trans, time_step, three_wheels, [&](Vec3A impulse, Vec3A rel_pos) {
-          cb.add_linear_rel_pos_impulse(impulse, rel_pos, true, false);
-        });
+                                     bool three_wheels) const {
+    friction_impulse(trans, three_wheels, [&](Vec3A impulse, Vec3A rel_pos) {
+      apply_wheel_impulse(cb, impulse, rel_pos);
+    });
   }
 };
 
@@ -424,7 +435,7 @@ struct VehicleRL {
   }
 
   RS_HD static VehicleHit vehicle_hit(const World &w, int idx, Vec3A point,
-                                      Vec3A normal) {
+                                      Vec3A normal, Vec3A from, Vec3A to) {
     VehicleHit hit;
     hit.valid = false;
     if (idx >= 0 && w.has_contact_response(static_cast<uint32_t>(idx))) {
@@ -432,6 +443,19 @@ struct VehicleRL {
       hit.body_idx = static_cast<uint32_t>(idx);
       hit.point = point;
       hit.normal = normal.normalize_or_zero();
+      if (w.body(hit.body_idx).is_static_obj() && hit.normal.z > 0.999f &&
+          abs_f32(point.z) < 1.0e-3f) {
+        constexpr float eps = 1.1920929e-7f;
+        float denom = -(to.z - from.z);
+        float numer = from.z;
+        if (eps < denom && eps < numer && numer <= denom) {
+          float fraction = numer / denom;
+          if (fraction >= 0.0f && fraction < 1.0f) {
+            float s = 1.0f - fraction;
+            hit.point = from * s + to * fraction;
+          }
+        }
+      }
     }
     return hit;
   }
@@ -439,7 +463,8 @@ struct VehicleRL {
   RS_HD static VehicleHit ray_hit(const World &w, const QuadRayResult &r,
                                   int i) {
     return vehicle_hit(w, r.collision_obj_idx[i], r.hit_point_world[i],
-                       r.hit_normal_world[i]);
+                       r.hit_normal_world[i], r.ray_from_world[i],
+                       r.ray_to_world[i]);
   }
 
   RS_HD void cast_rays(const World &w, const Vec3A *from, const Vec3A *to,
@@ -587,7 +612,7 @@ struct VehicleRL {
                 Vec3A::zero()};
     lane_grid_ray_test(w, source, target, lanes, r);
     hit = vehicle_hit(w, r.collision_obj_idx, r.hit_point_world,
-                      r.hit_normal_world);
+                      r.hit_normal_world, source, target);
   }
 
   RS_HDI void wheel_contact(World &w, const RigidBody &chassis,
@@ -661,17 +686,14 @@ struct VehicleRL {
     if (num_in_contact == 0) {
       return;
     }
-    for (int step = 0; step < k_num_wheels; ++step) {
-      wheels[wheel_combine_order(step)].update_suspension(
-          chassis, chassis_translation, time_step);
+    for (int i = 0; i < k_num_wheels; ++i) {
+      wheels[i].update_suspension(chassis, chassis_translation, time_step);
     }
-    for (int step = 0; step < k_num_wheels; ++step) {
-      wheels[wheel_combine_order(step)].update_friction_impulse(
-          chassis, time_step, friction_scale);
+    for (int i = 0; i < k_num_wheels; ++i) {
+      wheels[i].update_friction_impulse(chassis, time_step, friction_scale);
     }
-    for (int step = 0; step < k_num_wheels; ++step) {
-      wheels[wheel_combine_order(step)].apply_friction_impulses(
-          chassis, trans, time_step, three_wheels);
+    for (int i = 0; i < k_num_wheels; ++i) {
+      wheels[i].apply_friction_impulses(chassis, trans, three_wheels);
     }
     wheel_chassis.commit();
   }

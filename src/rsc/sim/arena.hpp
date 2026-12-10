@@ -703,8 +703,8 @@ RS_HD bool ray_hit_dynamic(const World &w, const VehicleHit &hit) {
 
 RS_HD void arena_apply_wheel_impulses(const StepScratch &sc, RigidBody &chassis,
                                       uint32_t c) {
-  for (int step = 0; step < k_num_wheels; ++step) {
-    const WheelImpulse &wi = sc.wheel_impulses[c][wheel_combine_order(step)];
+  for (int i = 0; i < k_num_wheels; ++i) {
+    const WheelImpulse &wi = sc.wheel_impulses[c][i];
     if (wi.apply) {
       chassis.apply_impulse_parts(wi.lin, wi.ang, false);
     }
@@ -743,8 +743,7 @@ RS_HDI void arena_tick_vehicle_wheels(Arena &a, StepScratch &sc, World &w,
       vehicle.wheels[i].suspension_impulse(
           chassis.world_trans.translation, consts::tick_time,
           [&](Vec3A impulse, Vec3A rel_pos) {
-            chassis.linear_rel_pos_impulse_parts(impulse, rel_pos, true, wi.lin,
-                                                 wi.ang);
+            wheel_impulse_parts(chassis, impulse, rel_pos, wi.lin, wi.ang);
             wi.apply = true;
           });
     }
@@ -765,13 +764,12 @@ RS_HDI void arena_tick_vehicle_wheels(Arena &a, StepScratch &sc, World &w,
                                   chassis.get_mass() / 3.0f);
     WheelImpulse &wi = sc.wheel_impulses[c][i];
     wi.apply = false;
-    wheel.friction_impulse(chassis.world_trans, consts::tick_time,
-                           a.cars[c].info.config.three_wheels,
-                           [&](Vec3A impulse, Vec3A rel_pos) {
-                             chassis.linear_rel_pos_impulse_parts(
-                                 impulse, rel_pos, true, wi.lin, wi.ang);
-                             wi.apply = true;
-                           });
+    wheel.friction_impulse(
+        chassis.world_trans, a.cars[c].info.config.three_wheels,
+        [&](Vec3A impulse, Vec3A rel_pos) {
+          wheel_impulse_parts(chassis, impulse, rel_pos, wi.lin, wi.ang);
+          wi.apply = true;
+        });
   }
   lanes.barrier();
   if (mine && i == 0 && contacts > 0) {
