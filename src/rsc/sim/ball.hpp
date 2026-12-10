@@ -85,7 +85,9 @@ RS_HD void ball_pre_tick_update(Ball &ball, RigidBody &rb, GameMode mode) {
     if (s.hs_info.y_target_dir == 0) {
       return;
     }
-    Vec3A ball_vel = quantize_velocity_uu(s.phys.vel);
+    Vec3A body_vel = rb.lin_vel * bt_to_uu;
+    Vec3A ball_vel =
+        body_vel == s.phys.vel ? quantize_velocity_uu(body_vel) : body_vel;
     Vec3A ball_pos = quantize_position_uu(s.phys.pos);
     Angle vel_angle = Angle::from_forward(ball_vel);
     Vec3A goal_target{

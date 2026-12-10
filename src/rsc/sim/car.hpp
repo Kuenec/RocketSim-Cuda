@@ -1591,19 +1591,15 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
   return true;
 }
 
-RS_HDI void car_post_tick_update(Car &car, World &w) {
+RS_HDI void car_post_tick_update(Car &car, const RigidBody &rb,
+                                 float speed_sq) {
   using namespace consts;
   constexpr float start_sq =
       car::supersonic::start_speed * car::supersonic::start_speed;
   constexpr float maintain_sq =
       car::supersonic::maintain_min_speed * car::supersonic::maintain_min_speed;
-  const RigidBody &rb = w.body(car.rigid_body_idx);
   CarState &s = car.state;
-  if (s.is_demoed) {
-    return;
-  }
   s.phys.rot_mat = rb.world_trans.matrix3;
-  float speed_sq = (rb.lin_vel * bt_to_uu).length_squared();
   if (s.is_supersonic) {
     if (speed_sq >= start_sq) {
       s.supersonic_grace_timer = 0.0f;
@@ -1659,8 +1655,12 @@ RS_HD void car_finish_physics_tick(Car &car, RigidBody &rb) {
     rb.lin_vel += car.vel_impulse_cache;
     car.vel_impulse_cache = Vec3A::zero();
   }
+  Vec3A vel_uu = rb.lin_vel * bt_to_uu;
+  if (!car.state.is_demoed) {
+    car_post_tick_update(car, rb, vel_uu.length_squared());
+  }
   car.state.phys.pos = rb.world_trans.translation * bt_to_uu;
-  car.state.phys.vel = rb.lin_vel * bt_to_uu;
+  car.state.phys.vel = vel_uu;
   car.state.phys.ang_vel = rb.ang_vel;
 }
 

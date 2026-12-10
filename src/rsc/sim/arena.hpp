@@ -1420,7 +1420,6 @@ RS_HD void arena_step_tick(const ArenaStatic &st, Arena &a, StepScratch &sc,
   }
   lanes.barrier();
   for (uint32_t c = lanes.lane; c < a.num_cars; c += lanes.size) {
-    car_post_tick_update(a.cars[c], w);
     car_finish_physics_tick(a.cars[c], w.dyn_body(a.cars[c].rigid_body_idx));
   }
   lanes.barrier();
