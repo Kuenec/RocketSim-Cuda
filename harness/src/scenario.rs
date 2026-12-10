@@ -117,7 +117,7 @@ pub enum Action {
     BallWake,
     BallSleep,
     SleepingBallNearMiss,
-    CarIntoSleepingBall,
+    CarsIntoSleepingBall(usize),
     RestoreProxyOrder,
     NegativeZeroVelocities,
     PhysicsEdit,
@@ -2310,7 +2310,7 @@ fn apply_action(
                 restore_proxy_orders(arena, ours, i as u32, scenario.cars.len(), rng)?;
             }
         }
-        Action::CarIntoSleepingBall => {
+        Action::CarsIntoSleepingBall(count) => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 let ball_pos = Vec3A::new(
                     rng.range(-3000.0, 3000.0),
@@ -2331,20 +2331,26 @@ fn apply_action(
                 arena.sleep_ball();
                 ours.sleep_ball(i as u32)?;
                 let heading = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
-                let toward_ball = Vec3A::new(heading.cos(), heading.sin(), 0.0);
-                let rot_mat = Mat3A::from_rotation_z(heading + rng.range(-0.6, 0.6));
-                let phys = PhysState {
-                    pos: ball_pos.with_z(17.0) - toward_ball * rng.range(160.0, 220.0),
-                    rot_mat,
-                    vel: toward_ball * rng.range(300.0, 1200.0),
-                    ang_vel: Vec3A::ZERO,
-                };
-                let core = CarCore {
-                    phys,
-                    ..CarCore::DEFAULT
-                };
-                arena.place_car(0, core);
-                ours.set_car_state(i as u32, 0, &ffi_core(&core))?;
+                let mut approach = None;
+                for car in 0..count {
+                    let car_heading = heading + car as f32 * std::f32::consts::TAU / count as f32;
+                    let toward_ball = Vec3A::new(car_heading.cos(), car_heading.sin(), 0.0);
+                    let rot_mat = Mat3A::from_rotation_z(car_heading + rng.range(-0.6, 0.6));
+                    let (distance, speed): (f32, f32) = *approach
+                        .get_or_insert_with(|| (rng.range(160.0, 220.0), rng.range(300.0, 1200.0)));
+                    let phys = PhysState {
+                        pos: ball_pos.with_z(17.0) - toward_ball * distance,
+                        rot_mat,
+                        vel: toward_ball * speed,
+                        ang_vel: Vec3A::ZERO,
+                    };
+                    let core = CarCore {
+                        phys,
+                        ..CarCore::DEFAULT
+                    };
+                    arena.place_car(car, core);
+                    ours.set_car_state(i as u32, car as u32, &ffi_core(&core))?;
+                }
             }
         }
         Action::NegativeZeroVelocities => {

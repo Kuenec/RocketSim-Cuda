@@ -509,9 +509,22 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
     sleeping_ball_touch.ticks = scale(3000);
     sleeping_ball_touch.seed = 548;
     sleeping_ball_touch.actions = (0..30)
-        .map(|k| (scale(100) * k + 1, Action::CarIntoSleepingBall))
+        .map(|k| (scale(100) * k + 1, Action::CarsIntoSleepingBall(1)))
         .collect();
     out.push(sleeping_ball_touch);
+
+    let mut sleeping_ball_two_cars = base(
+        "soccar_2v2_sleeping_ball_two_cars".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    sleeping_ball_two_cars.arenas = 16;
+    sleeping_ball_two_cars.ticks = scale(3000);
+    sleeping_ball_two_cars.seed = 551;
+    sleeping_ball_two_cars.actions = (0..30)
+        .map(|k| (scale(100) * k + 1, Action::CarsIntoSleepingBall(2)))
+        .collect();
+    out.push(sleeping_ball_two_cars);
 
     for (mode, cars, seed) in [
         (GameMode::Soccar, team_layout(3, 3, 0), 549),
