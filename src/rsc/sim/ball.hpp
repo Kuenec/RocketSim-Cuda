@@ -126,8 +126,9 @@ RS_HD void ball_pre_tick_update(Ball &ball, RigidBody &rb, GameMode mode) {
     float cur = static_cast<float>(s.tick_count_since_kickoff) * tick_time;
     float prev = cur - tick_time;
     if (prev < launch_delay && cur >= launch_delay) {
+      Vec3A kickoff_pos = quantize_position_uu(s.phys.pos);
       if (s.phys.vel == Vec3A::zero() && s.phys.ang_vel == Vec3A::zero() &&
-          s.phys.pos.x == 0.0f && s.phys.pos.y == 0.0f) {
+          kickoff_pos.x == 0.0f && kickoff_pos.y == 0.0f) {
         float launch_z = is_dropshot ? dropshot::ball_launch_z_vel
                                      : ball::hoops_launch_z_vel;
         rb.add_linear_impulse(Vec3A{0.0f, 0.0f, launch_z} * uu_to_bt, false,
