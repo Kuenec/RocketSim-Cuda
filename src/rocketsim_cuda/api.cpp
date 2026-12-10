@@ -323,13 +323,15 @@ private:
   };
 
   struct Sender {
-    void operator()(const StepJob &job) const {
 #ifdef RSC_HAS_CUDA
+    void operator()(const StepJob &job) const {
       if (job.exported) {
         job.exported->send();
       }
-#endif
     }
+#else
+    void operator()(const StepJob &) const {}
+#endif
 
     void operator()(const ExportJob &) const {}
   };
