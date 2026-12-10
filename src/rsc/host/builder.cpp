@@ -382,6 +382,32 @@ struct EdgeInfoProcessor {
   }
 };
 
+bool local_frame_needs_stored_triangle_planes(const MeshLocalFrame &frame,
+                                              const std::vector<Vec3A> &world) {
+  if (frame.vertices.size() != world.size()) {
+    return true;
+  }
+  for (size_t i = 0; i < world.size(); ++i) {
+    if (frame.vertices[i] + frame.translation != world[i]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<TriangleShape>
+mesh_triangles(const std::vector<Vec3A> &vertices,
+               const std::vector<uint32_t> &indices) {
+  std::vector<TriangleShape> tris;
+  tris.reserve(indices.size() / 3);
+  for (size_t i = 0; i < indices.size(); i += 3) {
+    tris.push_back(TriangleShape::make(vertices[indices[i]],
+                                       vertices[indices[i + 1]],
+                                       vertices[indices[i + 2]]));
+  }
+  return tris;
+}
+
 ProcessedMesh process_mesh(const CollisionMeshFile &file) {
   ProcessedMesh pm;
   pm.translation = component_translation(file);
@@ -393,11 +419,15 @@ ProcessedMesh process_mesh(const CollisionMeshFile &file) {
     }
   }
   pm.num_faces = static_cast<uint32_t>(file.indices.size() / 3);
-  pm.tris.reserve(pm.num_faces);
-  for (size_t i = 0; i < file.indices.size(); i += 3) {
-    pm.tris.push_back(TriangleShape::make(local[file.indices[i]],
-                                          local[file.indices[i + 1]],
-                                          local[file.indices[i + 2]]));
+  pm.tris = mesh_triangles(local, file.indices);
+  if (file.local_frame && local_frame_needs_stored_triangle_planes(
+                              *file.local_frame, file.vertices)) {
+    std::vector<TriangleShape> world_tris =
+        mesh_triangles(file.vertices, file.indices);
+    pm.world_planes.reserve(world_tris.size());
+    for (const TriangleShape &tri : world_tris) {
+      pm.world_planes.push_back({tri.normal, tri.normal.dot(tri.points[0])});
+    }
   }
   Vec3A min = Vec3A::zero();
   Vec3A max = Vec3A::zero();
@@ -840,6 +870,8 @@ void HostStatic::build_statics(const MeshLibrary &library) {
       mv.bvh = pm.bvh.view();
       mv.tris = pm.tris.data();
       mv.infos = pm.infos.data();
+      mv.world_planes =
+          pm.world_planes.empty() ? nullptr : pm.world_planes.data();
       mv.num_tris = static_cast<uint32_t>(pm.tris.size());
       mv.aabb_ident_cache = pm.aabb_ident_cache;
       uint32_t mesh_idx = static_cast<uint32_t>(mesh_views.size());
@@ -865,7 +897,7 @@ void HostStatic::build_statics(const MeshLibrary &library) {
       Vec3A pos_bt = pos_uu * uu_to_bt;
       Affine3A trans{Mat3A::identity(), pos_bt};
       StaticPlaneShape plane =
-          StaticPlaneShape::make(trans, normal, contact_frame);
+          StaticPlaneShape::make(trans, normal, contact_frame, nullptr);
       if (mode == GameMode::Soccar) {
         plane.ray_fraction = PlaneRayFraction::PlaneOffset;
         if (normal.x < -0.5f) {
@@ -885,6 +917,20 @@ void HostStatic::build_statics(const MeshLibrary &library) {
                 {1.0f, 0.0f, 0.0f}, false, 0);
       add_plane({arena_aabb.max.x, 0.0f, arena_aabb.max.z / 2.0f},
                 {-1.0f, 0.0f, 0.0f}, false, 0);
+    }
+    if (mode == GameMode::Soccar) {
+      const PlaneHalfExtents goal_floor_half{
+          arena::soccar_goal_floor_half_x_bt,
+          arena::soccar_goal_floor_half_y_bt};
+      for (float y_uu :
+           {-arena::soccar_goal_floor_y_uu, arena::soccar_goal_floor_y_uu}) {
+        Vec3A origin{0.0f, y_uu * uu_to_bt, 0.0f};
+        StaticPlaneShape plane = StaticPlaneShape::make(
+            {Mat3A::identity(), origin}, {0.0f, 0.0f, 1.0f},
+            PlaneContactFrame::SoccarAxisAligned, &goal_floor_half);
+        entries.push_back({Shape::make_plane(plane), origin, false, 0,
+                           UserInfoType::None, 0});
+      }
     }
     if (mode == GameMode::Hoops) {
       add_plane({0.0f, arena_aabb.min.y, arena_aabb.max.z / 2.0f},

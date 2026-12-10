@@ -77,6 +77,9 @@ RS_HD Vec3A uu_to_bt_round_trip_vec(Vec3A value) {
 namespace arena {
 inline constexpr PhysicsCoefs base_coefs{0.6f, 0.3f};
 inline constexpr float soccar_side_wall_origin_z_uu = 992.0f;
+inline constexpr float soccar_goal_floor_y_uu = 5584.0f;
+inline constexpr float soccar_goal_floor_half_x_bt = 17.69472f;
+inline constexpr float soccar_goal_floor_half_y_bt = 8.84736f;
 RS_HD Aabb get_aabb(GameMode mode) {
   float max_x = 4096.0f, max_y = 5120.0f, max_z = 2048.0f;
   if (mode == GameMode::Hoops) {

@@ -25,6 +25,7 @@ struct CollisionMeshFile {
 struct ProcessedMesh {
   std::vector<TriangleShape> tris;
   std::vector<TriangleInfo> infos;
+  std::vector<WorldTrianglePlane> world_planes;
   BvhStorage bvh;
   Aabb aabb_ident_cache;
   Vec3A translation;

@@ -39,23 +39,27 @@ struct GateTriangle {
   BoxTriangleSatContact contact;
 };
 
+RS_HD Affine3A box_in_mesh_space(const Affine3A &child_world,
+                                 const RigidBody &other) {
+  bool identity = (other.collision_flags & k_flag_identity_transform) != 0;
+  bool no_angular = (other.collision_flags & k_flag_no_angular_motion) != 0;
+  return mesh_pair_transform(other.world_trans, identity, no_angular,
+                             child_world);
+}
+
 RS_HD GateMeshParams gate_mesh_params(const RigidBody &compound_obj,
                                       const CompoundShape &compound,
                                       const Affine3A &child_world,
+                                      const Affine3A &box_in_mesh,
                                       const RigidBody &other) {
   const BoxShape &box = compound.child_shape;
   bool identity = (other.collision_flags & k_flag_identity_transform) != 0;
   bool no_angular = (other.collision_flags & k_flag_no_angular_motion) != 0;
-  Affine3A convex_in_tri =
-      mesh_pair_transform(other.world_trans, identity, no_angular, child_world);
   float breaking = min_f32(compound_obj.contact_breaking_threshold,
                            other.contact_breaking_threshold);
-  return {child_world,
-          box.half_extents,
-          box.margin,
-          box.margin + breaking,
-          box.get_aabb(convex_in_tri),
-          no_angular || identity};
+  return {
+      child_world,           box.half_extents,          box.margin,
+      box.margin + breaking, box.get_aabb(box_in_mesh), no_angular || identity};
 }
 
 inline constexpr float k_gjk_loop_max_distance = 10.0f;
@@ -91,6 +95,65 @@ RS_HD bool gate_triangle_overlaps(const GateMeshParams &p,
          tri_max.cmpge(p.local_convex_aabb.min).all();
 }
 
+struct GateTriangleRejects {
+  Affine3A box_in_mesh;
+  float gate_distance_squared;
+  const WorldTrianglePlane *world_planes;
+  float world_threshold;
+};
+
+RS_HD GateTriangleRejects gate_triangle_rejects(const GateMeshParams &p,
+                                                const Affine3A &box_in_mesh,
+                                                const RigidBody &compound_obj,
+                                                const MeshView &mesh) {
+  float gate_distance = max_f32(p.maximum_distance + p.margin + 0.002f, 0.02f);
+  return {box_in_mesh, gate_distance * gate_distance, mesh.world_planes,
+          compound_obj.contact_breaking_threshold};
+}
+
+RS_HD bool triangle_axis_separates(const TriangleShape &tri,
+                                   const Affine3A &box_in_mesh, Vec3A half,
+                                   float core_distance_squared) {
+  Vec3A axis = tri.normal;
+  float radius = box_in_mesh.matrix3.transpose_mul_vec3a(axis).abs().dot(half);
+  float a = (tri.points[0] - box_in_mesh.translation).dot(axis);
+  float b = (tri.points[1] - box_in_mesh.translation).dot(axis);
+  float c = (tri.points[2] - box_in_mesh.translation).dot(axis);
+  float gap =
+      max_f32(min_f32(min_f32(a, b), c), -max_f32(max_f32(a, b), c)) - radius;
+  return gap > 0.0f &&
+         gap * gap > core_distance_squared * axis.length_squared() &&
+         is_finite_f32((a + b) + c);
+}
+
+RS_HD bool world_triangle_normal_separates(const WorldTrianglePlane &plane,
+                                           const Affine3A &box_trans,
+                                           Vec3A half_with_margin,
+                                           float threshold) {
+  Vec3A normal = plane.normal;
+  const Mat3A &matrix = box_trans.matrix3;
+  float radius = (abs_f32(normal.dot(matrix.x_axis)) * half_with_margin.x +
+                  abs_f32(normal.dot(matrix.y_axis)) * half_with_margin.y) +
+                 abs_f32(normal.dot(matrix.z_axis)) * half_with_margin.z;
+  float center = normal.dot(box_trans.translation);
+  return plane.offset - (center + radius) > threshold ||
+         (center - radius) - plane.offset > threshold;
+}
+
+RS_HD bool gate_triangle_rejected(const GateMeshParams &p,
+                                  const GateTriangleRejects &r,
+                                  const TriangleShape &tri,
+                                  uint32_t triangle_idx) {
+  if (triangle_axis_separates(tri, r.box_in_mesh, p.half,
+                              r.gate_distance_squared)) {
+    return true;
+  }
+  return r.world_planes != nullptr &&
+         world_triangle_normal_separates(r.world_planes[triangle_idx],
+                                         p.box_trans, p.half + p.margin,
+                                         r.world_threshold);
+}
+
 RS_HD GateTriangle gate_triangle_in_box(const Affine3A &mesh_to_box,
                                         const TriangleShape &tri,
                                         uint32_t triangle_idx) {
@@ -104,12 +167,14 @@ RS_HD GateTriangle gate_triangle_in_box(const Affine3A &mesh_to_box,
 
 template <typename Sink> struct GateTriangleCollector {
   const GateMeshParams *params;
+  const GateTriangleRejects *rejects;
   const TriangleShape *tris;
   Sink *sink;
 
   RS_HD void process_node(uint32_t triangle_idx) {
     const TriangleShape &tri = tris[triangle_idx];
-    if (!gate_triangle_overlaps(*params, tri)) {
+    if (!gate_triangle_overlaps(*params, tri) ||
+        gate_triangle_rejected(*params, *rejects, tri, triangle_idx)) {
       return;
     }
     sink->push({triangle_idx,
@@ -179,13 +244,16 @@ compound_after_child_gate(const World &w, const RigidBody &compound_obj,
   const BoxShape &box = compound.child_shape;
   switch (other.shape.kind) {
   case ShapeKind::TriangleMesh: {
-    GateMeshParams params =
-        gate_mesh_params(compound_obj, compound, child_world, other);
+    Affine3A box_in_mesh = box_in_mesh_space(child_world, other);
+    GateMeshParams params = gate_mesh_params(compound_obj, compound,
+                                             child_world, box_in_mesh, other);
     const MeshView &mesh = w.mesh(other.shape.mesh);
+    GateTriangleRejects rejects =
+        gate_triangle_rejects(params, box_in_mesh, compound_obj, mesh);
     GateManifoldBuilder<Callback> builder(&compound_obj, &other, mesh.tris,
                                           &callback);
     GateSerialSink<Callback> sink{&params, &builder};
-    GateTriangleCollector<GateSerialSink<Callback>> collector{&params,
+    GateTriangleCollector<GateSerialSink<Callback>> collector{&params, &rejects,
                                                               mesh.tris, &sink};
     mesh.bvh.report_aabb_overlapping_node(collector, params.local_convex_aabb);
     return builder.finish(out);

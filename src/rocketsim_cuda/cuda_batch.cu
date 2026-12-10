@@ -210,6 +210,7 @@ private:
 struct DeviceMesh {
   DeviceArray<TriangleShape> tris;
   DeviceArray<TriangleInfo> infos;
+  DeviceArray<WorldTrianglePlane> world_planes;
   DeviceArray<BvhWideNode> nodes;
   DeviceArray<BvhWideLeaf> leaves;
 };
@@ -533,10 +534,13 @@ struct CudaBatch::Impl {
       DeviceMesh &dm = meshes[i];
       dm.tris.upload(mv.tris, mv.num_tris);
       dm.infos.upload(mv.infos, mv.num_tris);
+      dm.world_planes.upload(mv.world_planes,
+                             mv.world_planes != nullptr ? mv.num_tris : 0);
       dm.nodes.upload(bvh.nodes.data(), bvh.nodes.size());
       dm.leaves.upload(bvh.leaves.data(), bvh.leaves.size());
       views[i].tris = dm.tris.get();
       views[i].infos = dm.infos.get();
+      views[i].world_planes = dm.world_planes.get();
       views[i].bvh.nodes = dm.nodes.get();
       views[i].bvh.leaves = dm.leaves.get();
     }

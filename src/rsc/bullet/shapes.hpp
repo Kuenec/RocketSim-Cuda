@@ -111,6 +111,11 @@ RS_HD Mat3A plane_contact_basis(PlaneContactFrame frame) {
 
 enum class PlaneRayFraction : uint8_t { UnitDirection, PlaneOffset };
 
+struct PlaneHalfExtents {
+  float x;
+  float y;
+};
+
 struct StaticPlaneShape {
   Vec3A plane_normal;
   Vec3A ray_normal;
@@ -119,6 +124,8 @@ struct StaticPlaneShape {
   int single_axis_idx;
   bool single_axis_backwards;
   PlaneContactFrame contact_frame;
+  bool has_contact_half_extents;
+  PlaneHalfExtents contact_half_extents;
   Aabb aabb_ident_cache;
   Aabb aabb_cache;
 
@@ -138,11 +145,27 @@ struct StaticPlaneShape {
         min[single_axis_idx] = k_f32_min;
       }
     }
+    if (has_contact_half_extents) {
+      float half_x = contact_half_extents.x + offset;
+      float half_y = contact_half_extents.y + offset;
+      min = {t.translation.x - half_x, t.translation.y - half_y, min.z};
+      max = {t.translation.x + half_x, t.translation.y + half_y, max.z};
+    }
     return {min, max};
   }
 
-  RS_HD static StaticPlaneShape make(const Affine3A &world_trans, Vec3A normal,
-                                     PlaneContactFrame contact_frame) {
+  RS_HD bool contains_contact(Vec3A point_in_plane, float threshold) const {
+    if (!has_contact_half_extents) {
+      return true;
+    }
+    return abs_f32(point_in_plane.x) <= contact_half_extents.x + threshold &&
+           abs_f32(point_in_plane.y) <= contact_half_extents.y + threshold;
+  }
+
+  RS_HD static StaticPlaneShape
+  make(const Affine3A &world_trans, Vec3A normal,
+       PlaneContactFrame contact_frame,
+       const PlaneHalfExtents *contact_half_extents) {
     BVec3 sig = normal.abs().cmpge(Vec3A::splat(k_f32_epsilon));
     int count = static_cast<int>(sig.x) + static_cast<int>(sig.y) +
                 static_cast<int>(sig.z);
@@ -151,6 +174,10 @@ struct StaticPlaneShape {
     s.ray_normal = normal;
     s.ray_fraction = PlaneRayFraction::UnitDirection;
     s.contact_frame = contact_frame;
+    s.has_contact_half_extents = contact_half_extents != nullptr;
+    s.contact_half_extents = contact_half_extents != nullptr
+                                 ? *contact_half_extents
+                                 : PlaneHalfExtents{0.0f, 0.0f};
     if (count == 1) {
       int axis = normal.abs().max_position();
       s.is_single_axis = true;
@@ -376,10 +403,16 @@ struct TriangleInfo {
   float edge_v2_v0_angle;
 };
 
+struct WorldTrianglePlane {
+  Vec3A normal;
+  float offset;
+};
+
 struct MeshView {
   BvhView bvh;
   const TriangleShape *tris;
   const TriangleInfo *infos;
+  const WorldTrianglePlane *world_planes;
   uint32_t num_tris;
   Aabb aabb_ident_cache;
 };

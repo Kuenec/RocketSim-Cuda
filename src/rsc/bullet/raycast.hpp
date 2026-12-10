@@ -208,7 +208,8 @@ RS_HD void shape_quad_raycast(const World &w, const Shape &shape,
     return;
   case ShapeKind::StaticPlane: {
     const StaticPlaneShape &plane = shape.plane;
-    if (!ray_info.aabb.intersects(plane.aabb_ident_cache)) {
+    if (plane.has_contact_half_extents ||
+        !ray_info.aabb.intersects(plane.aabb_ident_cache)) {
       return;
     }
     const Vec3A *s = ray_info.ray_sources;
@@ -705,7 +706,8 @@ RS_HD void single_ray_test_shape(const World &w, const RigidBody &co,
     return;
   case ShapeKind::StaticPlane: {
     const StaticPlaneShape &plane = shape.plane;
-    if (!ray_aabb.intersects(plane.aabb_ident_cache)) {
+    if (plane.has_contact_half_extents ||
+        !ray_aabb.intersects(plane.aabb_ident_cache)) {
       return;
     }
     float dx = to_local.x - from_local.x;

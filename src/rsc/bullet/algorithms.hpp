@@ -31,35 +31,33 @@ RS_HD Vec3A wrapper_supporting_vertex(const World &w, const BodyWrapper &bw,
   return w.convex_of(bw.obj->shape).support(vec);
 }
 
-struct SpherePlaneContact {
-  Vec3A normal;
-  Vec3A world;
-  float distance;
-};
-
-RS_HD SpherePlaneContact sphere_contact_in_plane_frame(
-    const BodyWrapper &convex, const Mat3A &plane_basis, Vec3A origin) {
-  float radius = convex.obj->shape.sphere.radius;
+RS_HD bool support_in_plane_frame(const BodyWrapper &convex,
+                                  const Mat3A &plane_basis, Vec3A origin,
+                                  Vec3A &in_plane) {
   const Mat3A &basis = convex.world_trans.matrix3;
-  Vec3A ball_pos = convex.world_trans.translation;
-  Vec3A inward_normal = plane_basis.z_axis;
-  Vec3A dir_local = basis.transpose_mul_vec3a(-inward_normal);
-  float dir_len_sq = (dir_local.x * dir_local.x + dir_local.y * dir_local.y) +
-                     dir_local.z * dir_local.z;
-  float inv_sqrt3 = 1.0f / sqrt_f32(3.0f);
-  Vec3A dir_unit = dir_len_sq >= 1.4210855e-14f
-                       ? dir_local * (1.0f / sqrt_f32(dir_len_sq))
-                       : Vec3A::splat(-inv_sqrt3);
-  Vec3A vtx_local = dir_unit * radius;
+  Vec3A dir_local = basis.transpose_mul_vec3a(-plane_basis.z_axis);
+  Vec3A support;
+  if (convex.child_override) {
+    support = convex.child_override->convex().support(dir_local);
+  } else if (convex.obj->shape.kind == ShapeKind::Sphere) {
+    float dir_len_sq = (dir_local.x * dir_local.x + dir_local.y * dir_local.y) +
+                       dir_local.z * dir_local.z;
+    Vec3A dir_unit = dir_len_sq >= k_f32_epsilon * k_f32_epsilon
+                         ? dir_local * (1.0f / sqrt_f32(dir_len_sq))
+                         : Vec3A::splat(-1.0f / sqrt_f32(3.0f));
+    support = dir_unit * convex.obj->shape.sphere.radius;
+  } else {
+    return false;
+  }
   Mat3A into_plane =
       Mat3A::from_cols(plane_basis.transpose_mul_vec3a(basis.x_axis),
                        plane_basis.transpose_mul_vec3a(basis.y_axis),
                        plane_basis.transpose_mul_vec3a(basis.z_axis));
-  Vec3A offset = plane_basis.transpose_mul_vec3a(ball_pos) +
-                 plane_basis.transpose_mul_vec3a(-origin);
-  Vec3A in_plane = into_plane * vtx_local + offset;
-  Vec3A world = plane_basis * in_plane.with_z(0.0f) + origin;
-  return {inward_normal, world, in_plane.z};
+  Vec3A offset =
+      plane_basis.transpose_mul_vec3a(convex.world_trans.translation) +
+      plane_basis.transpose_mul_vec3a(-origin);
+  in_plane = into_plane * support + offset;
+  return true;
 }
 
 template <typename Callback>
@@ -68,38 +66,43 @@ RS_HD bool convex_plane_after_gate(const World &w, const BodyWrapper &convex,
                                    const StaticPlaneShape &plane,
                                    Callback &callback,
                                    PersistentManifold &out) {
-  Vec3A plane_normal = plane.plane_normal;
   const Affine3A &plane_trans = plane_obj.world_trans;
+  float threshold = min_f32(convex.obj->contact_breaking_threshold,
+                            plane_obj.contact_breaking_threshold);
+  Mat3A frame_basis = plane_contact_basis(plane.contact_frame);
+  Vec3A in_plane;
+  Vec3A normal;
+  Vec3A world_pt;
+  float distance;
   if (plane.contact_frame != PlaneContactFrame::None &&
-      convex.obj->shape.kind == ShapeKind::Sphere) {
-    SpherePlaneContact contact = sphere_contact_in_plane_frame(
-        convex, plane_contact_basis(plane.contact_frame),
-        plane_trans.translation);
-    PersistentManifold m = PersistentManifold::make(*convex.obj, plane_obj);
-    if (contact.distance < m.contact_breaking_threshold) {
-      m.add_contact_point(*convex.obj, plane_obj, contact.normal, contact.world,
-                          contact.distance, -1, callback);
-      m.refresh_contact_points(*convex.obj, plane_obj);
-      out = m;
-      return true;
+      support_in_plane_frame(convex, frame_basis, plane_trans.translation,
+                             in_plane) &&
+      in_plane.z < threshold) {
+    if (!plane.contains_contact(in_plane, threshold)) {
+      return false;
     }
+    world_pt = frame_basis * in_plane.with_z(0.0f) + plane_trans.translation;
+    normal = frame_basis.z_axis;
+    distance = in_plane.z;
+  } else {
+    Vec3A plane_normal = plane.plane_normal;
+    Mat3A plane_in_convex = convex.world_trans.matrix3.transpose();
+    Affine3A convex_in_plane{convex.world_trans.matrix3,
+                             convex.world_trans.translation -
+                                 plane_trans.translation};
+    Vec3A vtx =
+        wrapper_supporting_vertex(w, convex, plane_in_convex * -plane_normal);
+    in_plane = convex_in_plane.transform_point3a(vtx);
+    distance = plane_normal.dot(in_plane);
+    if (distance >= threshold || !plane.contains_contact(in_plane, threshold)) {
+      return false;
+    }
+    world_pt = (in_plane - distance * plane_normal) + plane_trans.translation;
+    normal = plane_normal;
   }
-  Mat3A plane_in_convex = convex.world_trans.matrix3.transpose();
-  Affine3A convex_in_plane{convex.world_trans.matrix3,
-                           convex.world_trans.translation -
-                               plane_trans.translation};
-  Vec3A vtx =
-      wrapper_supporting_vertex(w, convex, plane_in_convex * -plane_normal);
-  Vec3A vtx_in_plane = convex_in_plane.transform_point3a(vtx);
-  float distance = plane_normal.dot(vtx_in_plane);
   PersistentManifold m = PersistentManifold::make(*convex.obj, plane_obj);
-  if (distance >= m.contact_breaking_threshold) {
-    return false;
-  }
-  Vec3A projected = vtx_in_plane - distance * plane_normal;
-  Vec3A world_pt = projected + plane_trans.translation;
-  m.add_contact_point(*convex.obj, plane_obj, plane_normal, world_pt, distance,
-                      -1, callback);
+  m.add_contact_point(*convex.obj, plane_obj, normal, world_pt, distance, -1,
+                      callback);
   m.refresh_contact_points(*convex.obj, plane_obj);
   out = m;
   return true;
