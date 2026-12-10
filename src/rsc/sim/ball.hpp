@@ -54,11 +54,14 @@ struct Ball {
 };
 
 RS_HD void ball_sync_state_to_body(Ball &ball, RigidBody &rb) {
-  rb.set_world_trans(
-      {ball.state.phys.rot_mat, ball.state.phys.pos * consts::uu_to_bt});
+  Vec3A pos_bt = consts::uu_to_bt_round_trip_vec(ball.state.phys.pos);
+  Vec3A vel_bt = consts::uu_to_bt_round_trip_vec(ball.state.phys.vel);
+  ball.state.phys.pos = pos_bt * consts::bt_to_uu;
+  ball.state.phys.vel = vel_bt * consts::bt_to_uu;
+  rb.set_world_trans({ball.state.phys.rot_mat, pos_bt});
   ball.state.phys.rot_mat = rb.world_trans.matrix3;
   rb.interp_world_trans = rb.world_trans;
-  rb.lin_vel = ball.state.phys.vel * consts::uu_to_bt;
+  rb.lin_vel = vel_bt;
   rb.ang_vel = ball.state.phys.ang_vel;
   rb.clear_accum_vels();
   rb.update_inertia_tensor();
