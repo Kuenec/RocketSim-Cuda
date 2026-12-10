@@ -515,13 +515,12 @@ RS_HDI bool world_mesh_contact(const World &w, uint16_t slot,
   } else {
     return false;
   }
-  if (!translation_only_mesh(w.body(mesh), group.translation)) {
+  if (!translation_only_mesh(w.body(mesh), group.translation) ||
+      group.translation == Vec3A::zero()) {
     return false;
   }
   group.car = car;
-  group.order = group.translation == Vec3A::zero()
-                    ? static_cast<int32_t>(slot)
-                    : -static_cast<int32_t>(mesh);
+  group.order = -static_cast<int32_t>(mesh);
   return true;
 }
 

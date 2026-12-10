@@ -33,6 +33,19 @@ RS_HD int dispatcher_insert(World &w, const PersistentManifold &m) {
   return static_cast<int>(a.num_manifolds++);
 }
 
+RS_HD int dispatcher_insert_empty(World &w, const RigidBody &body0,
+                                  const RigidBody &body1) {
+  ArenaPhysics &a = *w.a;
+  if (a.num_manifolds >= static_cast<uint32_t>(k_max_manifolds)) {
+    w.flag_error(k_error_manifolds_overflow);
+    return -1;
+  }
+  a.manifold_keys[a.num_manifolds] =
+      manifold_key(body0.world_array_idx, body1.world_array_idx);
+  a.manifolds[a.num_manifolds].reset(body0, body1);
+  return static_cast<int>(a.num_manifolds++);
+}
+
 RS_HD void dispatcher_release_manifold(World &w, uint32_t body0,
                                        uint32_t body1) {
   ArenaPhysics &a = *w.a;
@@ -366,7 +379,7 @@ RS_HD void mesh_convex_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
   const RigidBody &concave =
       rb0.shape.kind == ShapeKind::TriangleMesh ? rb0 : rb1;
   if (idx < 0) {
-    idx = dispatcher_insert(w, PersistentManifold::make(convex, concave));
+    idx = dispatcher_insert_empty(w, convex, concave);
     if (idx < 0) {
       return;
     }
@@ -374,6 +387,30 @@ RS_HD void mesh_convex_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
   PersistentManifold &m = w.a->manifolds[idx];
   process_mesh_collision_into(w, convex, concave, m, callback);
   callback.manifold_processed(m, w.body(m.body0_idx), w.body(m.body1_idx));
+  push_active(w, idx);
+}
+
+template <typename Callback>
+RS_HD void box_mesh_pair(World &w, const PairSetup &setup, uint32_t rb0_idx,
+                         uint32_t rb1_idx, int cached_idx, Callback &callback) {
+  const RigidBody &compound_obj =
+      w.body(setup.compound_side == 0 ? rb0_idx : rb1_idx);
+  const RigidBody &other = w.body(setup.compound_side == 0 ? rb1_idx : rb0_idx);
+  int idx = cached_idx;
+  if (idx < 0) {
+    idx = dispatcher_insert_empty(w, compound_obj, other);
+    if (idx < 0) {
+      return;
+    }
+  }
+  PersistentManifold &m = w.a->manifolds[idx];
+  if (!box_mesh_into(w, compound_obj, compound_obj.shape.compound,
+                     setup.child_world, other, m, callback)) {
+    for (int i = 0; i < m.num_points; ++i) {
+      callback.contact_processed(m.points[i], compound_obj, other);
+    }
+  }
+  callback.manifold_processed(m, compound_obj, other);
   push_active(w, idx);
 }
 
@@ -406,8 +443,7 @@ RS_HD void finish_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
   } else {
     uint32_t b0, b1;
     empty_manifold_bodies(w, rb0_idx, rb1_idx, b0, b1);
-    active_idx =
-        dispatcher_insert(w, PersistentManifold::make(w.body(b0), w.body(b1)));
+    active_idx = dispatcher_insert_empty(w, w.body(b0), w.body(b1));
   }
   if (active_idx < 0) {
     return;
@@ -548,8 +584,9 @@ RS_HD void dispatch_compute_jobs(const World &w, Callback &callback,
       const RigidBody &rb1 = w.body(proxy1.client_obj_idx);
       const RigidBody &compound_obj = job.compound_side == 0 ? rb0 : rb1;
       const RigidBody &other = job.compound_side == 0 ? rb1 : rb0;
-      GateManifoldBuilder<Callback> builder(&compound_obj, &other, job.tris,
-                                            &job_callback);
+      job.fresh.reset(compound_obj, other);
+      GateManifoldBuilder<Callback> builder(&job.fresh, &compound_obj, &other,
+                                            job.tris, &job_callback);
       for (uint32_t k = job.first_item; k < job.first_item + job.num_items;
            ++k) {
         GateTriangle t;
@@ -558,7 +595,8 @@ RS_HD void dispatch_compute_jobs(const World &w, Callback &callback,
         t.contact = items.contact[k];
         builder.add(t);
       }
-      job.has_fresh = builder.finish(job.fresh);
+      builder.finish();
+      job.has_fresh = job.fresh.num_points != 0;
     } else {
       job.has_fresh = gate_narrowphase(
           w, proxy0, proxy1,
@@ -612,6 +650,16 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
     }
     if (source == PlanSource::Precomputed) {
       setup = plan_pair(w, proxy0, proxy1);
+    }
+    uint32_t compound_idx = setup.compound_side == 0 ? rb0_idx : rb1_idx;
+    uint32_t other_idx = setup.compound_side == 0 ? rb1_idx : rb0_idx;
+    if (w.body(other_idx).shape.kind == ShapeKind::TriangleMesh) {
+      int cached_idx = dispatcher_lookup(*w.a, rb0_idx, rb1_idx);
+      if (cached_idx < 0 ||
+          w.a->manifolds[cached_idx].body0_idx == compound_idx) {
+        box_mesh_pair(w, setup, rb0_idx, rb1_idx, cached_idx, callback);
+        break;
+      }
     }
     PersistentManifold fresh;
     bool has_fresh =

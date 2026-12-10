@@ -185,42 +185,36 @@ template <typename Sink> struct GateTriangleCollector {
 };
 
 template <typename Callback> struct GateManifoldBuilder {
-  bool has_manifold;
-  PersistentManifold manifold;
+  PersistentManifold *manifold;
+  bool added;
   const RigidBody *convex_obj;
   const RigidBody *tri_obj;
   const TriangleShape *tris;
   Callback *callback;
 
-  RS_HD GateManifoldBuilder(const RigidBody *convex, const RigidBody *tri,
+  RS_HD GateManifoldBuilder(PersistentManifold *target, const RigidBody *convex,
+                            const RigidBody *tri,
                             const TriangleShape *triangles, Callback *cb)
-      : has_manifold(false), convex_obj(convex), tri_obj(tri), tris(triangles),
-        callback(cb) {}
+      : manifold(target), added(false), convex_obj(convex), tri_obj(tri),
+        tris(triangles), callback(cb) {}
 
   RS_HD void add(const GateTriangle &t) {
-    if (!t.hit) {
+    if (!t.hit ||
+        !(t.contact.distance <= manifold->contact_breaking_threshold)) {
       return;
     }
+    added = true;
     Vec3A emit_normal = tri_obj->world_trans.matrix3 * tris[t.tri_idx].normal;
-    if (!has_manifold) {
-      manifold.reset(*convex_obj, *tri_obj);
-      has_manifold = true;
-    }
-    manifold.add_contact_point(*convex_obj, *tri_obj, emit_normal,
-                               t.contact.point_on_b_world, t.contact.distance,
-                               static_cast<int>(t.tri_idx), *callback);
+    manifold->add_contact_point(*convex_obj, *tri_obj, emit_normal,
+                                t.contact.point_on_b_world, t.contact.distance,
+                                static_cast<int>(t.tri_idx), *callback);
   }
 
-  RS_HD bool finish(PersistentManifold &out) {
-    if (!has_manifold) {
-      return false;
+  RS_HD bool finish() {
+    if (added) {
+      manifold->refresh_contact_points(*convex_obj, *tri_obj);
     }
-    manifold.refresh_contact_points(*convex_obj, *tri_obj);
-    if (manifold.num_points == 0) {
-      return false;
-    }
-    out.copy_used_from(manifold);
-    return true;
+    return added;
   }
 };
 
@@ -236,6 +230,27 @@ template <typename Callback> struct GateSerialSink {
 };
 
 template <typename Callback>
+RS_HD bool box_mesh_into(const World &w, const RigidBody &compound_obj,
+                         const CompoundShape &compound,
+                         const Affine3A &child_world, const RigidBody &other,
+                         PersistentManifold &manifold, Callback &callback) {
+  manifold.refresh_contact_points(compound_obj, other);
+  Affine3A box_in_mesh = box_in_mesh_space(child_world, other);
+  GateMeshParams params =
+      gate_mesh_params(compound_obj, compound, child_world, box_in_mesh, other);
+  const MeshView &mesh = w.mesh(other.shape.mesh);
+  GateTriangleRejects rejects =
+      gate_triangle_rejects(params, box_in_mesh, compound_obj, mesh);
+  GateManifoldBuilder<Callback> builder(&manifold, &compound_obj, &other,
+                                        mesh.tris, &callback);
+  GateSerialSink<Callback> sink{&params, &builder};
+  GateTriangleCollector<GateSerialSink<Callback>> collector{&params, &rejects,
+                                                            mesh.tris, &sink};
+  mesh.bvh.report_aabb_overlapping_node(collector, params.local_convex_aabb);
+  return builder.finish();
+}
+
+template <typename Callback>
 RS_HD bool
 compound_after_child_gate(const World &w, const RigidBody &compound_obj,
                           const CompoundShape &compound,
@@ -243,21 +258,10 @@ compound_after_child_gate(const World &w, const RigidBody &compound_obj,
                           Callback &callback, PersistentManifold &out) {
   const BoxShape &box = compound.child_shape;
   switch (other.shape.kind) {
-  case ShapeKind::TriangleMesh: {
-    Affine3A box_in_mesh = box_in_mesh_space(child_world, other);
-    GateMeshParams params = gate_mesh_params(compound_obj, compound,
-                                             child_world, box_in_mesh, other);
-    const MeshView &mesh = w.mesh(other.shape.mesh);
-    GateTriangleRejects rejects =
-        gate_triangle_rejects(params, box_in_mesh, compound_obj, mesh);
-    GateManifoldBuilder<Callback> builder(&compound_obj, &other, mesh.tris,
-                                          &callback);
-    GateSerialSink<Callback> sink{&params, &builder};
-    GateTriangleCollector<GateSerialSink<Callback>> collector{&params, &rejects,
-                                                              mesh.tris, &sink};
-    mesh.bvh.report_aabb_overlapping_node(collector, params.local_convex_aabb);
-    return builder.finish(out);
-  }
+  case ShapeKind::TriangleMesh:
+    out.reset(compound_obj, other);
+    box_mesh_into(w, compound_obj, compound, child_world, other, out, callback);
+    return out.num_points != 0;
   case ShapeKind::StaticPlane: {
     BodyWrapper wrap{&compound_obj, child_world, &box};
     return convex_plane_after_gate(w, wrap, other, other.shape.plane, callback,
