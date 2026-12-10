@@ -93,6 +93,24 @@ RS_HD void pair_cache_add(World &w, uint16_t handle_a, uint16_t handle_b) {
   w.a->pairs[w.a->num_pairs++] = pair;
 }
 
+RS_HD void pair_cache_restore_order(ArenaPhysics &a, const uint8_t *source) {
+  uint32_t placed[k_max_pairs / 32] = {};
+  for (uint32_t start = 0; start < a.num_pairs; ++start) {
+    if ((placed[start / 32] >> (start % 32) & 1u) != 0) {
+      continue;
+    }
+    BroadphasePair first = a.pairs[start];
+    uint32_t slot = start;
+    while (source[slot] != start) {
+      a.pairs[slot] = a.pairs[source[slot]];
+      placed[slot / 32] |= 1u << (slot % 32);
+      slot = source[slot];
+    }
+    a.pairs[slot] = first;
+    placed[slot / 32] |= 1u << (slot % 32);
+  }
+}
+
 RS_HD void pair_cache_reorient(World &w) {
   ArenaPhysics &a = *w.a;
   for (uint32_t i = 0; i < a.num_pairs; ++i) {

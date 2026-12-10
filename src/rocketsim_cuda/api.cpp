@@ -1413,8 +1413,74 @@ bool ArenaBatch::restore_ball_extra_hit_order(
   im.check_arena(arena);
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::RestoreBallExtraHitOrder;
-  if (!car_order_permutation(car_order, im.num_cars, op.ball_extra_hit_order)) {
+  if (!car_order_permutation(car_order, im.num_cars, op.car_order)) {
     return false;
+  }
+  im.apply(arena, op);
+  return true;
+}
+
+bool ArenaBatch::restore_car_update_order(uint32_t arena,
+                                          std::span<const uint32_t> car_order) {
+  Impl &im = *impl_;
+  im.check_arena(arena);
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::RestoreCarUpdateOrder;
+  if (!car_order_permutation(car_order, im.num_cars, op.car_order)) {
+    return false;
+  }
+  im.apply(arena, op);
+  return true;
+}
+
+bool ArenaBatch::restore_retained_pair_order(uint32_t arena,
+                                             std::span<const BodyPair> order) {
+  Impl &im = *impl_;
+  im.check_arena(arena);
+  uint32_t num_static = im.st->view().world.num_static_bodies;
+  size_t phys = offsetof(rsc::Arena, phys);
+  uint32_t num_pairs = 0;
+  rsc::BroadphasePair pairs[rsc::k_max_pairs];
+  rsc::BroadphaseProxy dyn_proxies[rsc::k_max_dyn_bodies];
+  im.read_raw(arena, phys + offsetof(rsc::ArenaPhysics, num_pairs),
+              sizeof(num_pairs), &num_pairs);
+  im.read_raw(arena, phys + offsetof(rsc::ArenaPhysics, pairs),
+              num_pairs * sizeof(rsc::BroadphasePair), pairs);
+  im.read_raw(arena, phys + offsetof(rsc::ArenaPhysics, dyn_proxies),
+              sizeof(dyn_proxies), dyn_proxies);
+  auto body_of = [&](uint16_t handle) {
+    return handle <= num_static
+               ? im.st->static_proxies[handle - 1].client_obj_idx
+               : dyn_proxies[handle - num_static - 1].client_obj_idx;
+  };
+  std::span<const rsc::BroadphasePair> retained(pairs, num_pairs);
+  std::vector<uint32_t> listed;
+  listed.reserve(order.size());
+  for (const BodyPair &named : order) {
+    auto found =
+        std::ranges::find_if(retained, [&](const rsc::BroadphasePair &pair) {
+          uint32_t body0 = body_of(pair.proxy0);
+          uint32_t body1 = body_of(pair.proxy1);
+          return (body0 == named.body0 && body1 == named.body1) ||
+                 (body0 == named.body1 && body1 == named.body0);
+        });
+    if (found == retained.end()) {
+      return false;
+    }
+    listed.push_back(static_cast<uint32_t>(found - retained.begin()));
+  }
+  std::vector<uint32_t> slots = listed;
+  std::sort(slots.begin(), slots.end());
+  if (std::adjacent_find(slots.begin(), slots.end()) != slots.end()) {
+    return false;
+  }
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::RestoreRetainedPairOrder;
+  for (uint32_t slot = 0; slot < num_pairs; ++slot) {
+    op.pair_source[slot] = static_cast<uint8_t>(slot);
+  }
+  for (size_t k = 0; k < slots.size(); ++k) {
+    op.pair_source[slots[k]] = static_cast<uint8_t>(listed[k]);
   }
   im.apply(arena, op);
   return true;

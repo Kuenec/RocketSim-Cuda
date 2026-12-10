@@ -129,10 +129,10 @@ RS_HD void arena_restore_dynamic_proxy_order(const ArenaStatic &st, Arena &a,
   pair_cache_reorient(w);
 }
 
-RS_HD void arena_restore_ball_extra_hit_order(Arena &a,
-                                              const uint8_t *car_order) {
-  for (uint32_t k = 0; k < a.num_cars; ++k) {
-    a.ball_extra_hit_order[k] = car_order[k];
+RS_HD void arena_restore_car_order(uint8_t *order, uint32_t num_cars,
+                                   const uint8_t *car_order) {
+  for (uint32_t k = 0; k < num_cars; ++k) {
+    order[k] = car_order[k];
   }
 }
 
@@ -437,6 +437,8 @@ enum class ArenaOpKind : uint8_t {
   SeedCarWorldWheelNormals,
   RestoreDynamicProxyOrder,
   RestoreBallExtraHitOrder,
+  RestoreCarUpdateOrder,
+  RestoreRetainedPairOrder,
   RefreshCollisionBounds
 };
 
@@ -455,7 +457,8 @@ struct ArenaOp {
     PersistentManifold manifold;
     WorldWheelNormals wheel_normals;
     ProxyOrderOp proxy_order;
-    uint8_t ball_extra_hit_order[k_max_cars];
+    uint8_t car_order[k_max_cars];
+    uint8_t pair_source[k_max_pairs];
   };
 };
 
@@ -609,7 +612,13 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     arena_restore_dynamic_proxy_order(st, a, op.proxy_order);
     break;
   case ArenaOpKind::RestoreBallExtraHitOrder:
-    arena_restore_ball_extra_hit_order(a, op.ball_extra_hit_order);
+    arena_restore_car_order(a.ball_extra_hit_order, a.num_cars, op.car_order);
+    break;
+  case ArenaOpKind::RestoreCarUpdateOrder:
+    arena_restore_car_order(a.car_update_order, a.num_cars, op.car_order);
+    break;
+  case ArenaOpKind::RestoreRetainedPairOrder:
+    pair_cache_restore_order(a.phys, op.pair_source);
     break;
   case ArenaOpKind::RefreshCollisionBounds:
     arena_refresh_collision_bounds(st, a);

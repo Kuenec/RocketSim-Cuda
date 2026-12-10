@@ -72,7 +72,7 @@ struct Arena {
   uint8_t ball_extra_hit_order[k_max_cars];
   Car cars[k_max_cars];
   uint64_t tick_count;
-  bool ball_only;
+  uint8_t car_update_order[k_max_cars];
   Rng rng;
   MutatorConfig mutators;
   uint32_t num_pads;
@@ -82,6 +82,7 @@ struct Arena {
   PadCarSweep pad_sweeps[k_max_cars];
   bool has_tiles;
   TileStates tiles;
+  bool ball_only;
   uint32_t num_events;
   ArenaEvent events[k_max_events];
   LandedWheels landed[k_max_cars];
@@ -732,7 +733,8 @@ RS_HD void arena_push_car_landed(Arena &a, uint32_t c) {
 RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
                                         StepScratch &sc, bool precast) {
   World w = arena_world(st, a);
-  for (uint32_t c = 0; c < a.num_cars; ++c) {
+  for (uint32_t k = 0; k < a.num_cars; ++k) {
+    uint32_t c = a.car_update_order[k];
     bool was_on_ground = a.cars[c].state.cache.is_on_ground;
     car_pre_tick_update(a.cars[c], w, a.rng, st.mode, a.mutators,
                         sc.tick_start_basis[c], sc.tick_start[c],
@@ -939,7 +941,8 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
   if (!lanes.leader() || plan != CarPhasePlan::Parallel) {
     return;
   }
-  for (uint32_t c = 0; c < a.num_cars; ++c) {
+  for (uint32_t k = 0; k < a.num_cars; ++k) {
+    uint32_t c = a.car_update_order[k];
     if (!sc.was_on_ground[c] && a.cars[c].state.cache.is_on_ground) {
       arena_push_car_landed(a, c);
     }

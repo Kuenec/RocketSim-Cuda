@@ -72,6 +72,13 @@ pub struct ContactPoint {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]
+pub struct BodyPair {
+    pub body0: u32,
+    pub body1: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
 pub struct ContactManifold {
     pub body0: u32,
     pub body1: u32,
@@ -601,6 +608,20 @@ unsafe extern "C" {
         num_cars: u32,
         restored: *mut bool,
     ) -> i32;
+    fn rsc_batch_restore_car_update_order(
+        batch: *mut RscBatch,
+        arena: u32,
+        car_order: *const u32,
+        num_cars: u32,
+        restored: *mut bool,
+    ) -> i32;
+    fn rsc_batch_restore_retained_pair_order(
+        batch: *mut RscBatch,
+        arena: u32,
+        pairs: *const BodyPair,
+        count: u32,
+        restored: *mut bool,
+    ) -> i32;
     fn rsc_batch_refresh_collision_bounds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
@@ -740,8 +761,9 @@ pub fn check_abi() -> Result<(), String> {
         size_of::<ContactManifold>(),
         size_of::<StateErrorInfo>(),
         size_of::<WorldWheelNormals>(),
+        size_of::<BodyPair>(),
     ];
-    let mut actual = [0u32; 28];
+    let mut actual = [0u32; 29];
     check(
         unsafe { rsc_abi_sizes(actual.as_mut_ptr(), actual.len() as u32) },
         "rsc_abi_sizes",
@@ -1373,6 +1395,48 @@ impl Batch {
                 )
             },
             "rsc_batch_restore_ball_extra_hit_order",
+        )?;
+        Ok(restored)
+    }
+
+    pub fn restore_car_update_order(
+        &mut self,
+        arena: u32,
+        car_order: &[u32],
+    ) -> Result<bool, String> {
+        let mut restored = false;
+        check(
+            unsafe {
+                rsc_batch_restore_car_update_order(
+                    self.0,
+                    arena,
+                    car_order.as_ptr(),
+                    car_order.len() as u32,
+                    &mut restored,
+                )
+            },
+            "rsc_batch_restore_car_update_order",
+        )?;
+        Ok(restored)
+    }
+
+    pub fn restore_retained_pair_order(
+        &mut self,
+        arena: u32,
+        pairs: &[BodyPair],
+    ) -> Result<bool, String> {
+        let mut restored = false;
+        check(
+            unsafe {
+                rsc_batch_restore_retained_pair_order(
+                    self.0,
+                    arena,
+                    pairs.as_ptr(),
+                    pairs.len() as u32,
+                    &mut restored,
+                )
+            },
+            "rsc_batch_restore_retained_pair_order",
         )?;
         Ok(restored)
     }

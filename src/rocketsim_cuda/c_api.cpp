@@ -151,7 +151,8 @@ int rsc_abi_sizes(uint32_t *out, uint32_t count) {
                               sizeof(ContactPoint),
                               sizeof(ContactManifold),
                               sizeof(StateErrorInfo),
-                              sizeof(WorldWheelNormals)};
+                              sizeof(WorldWheelNormals),
+                              sizeof(BodyPair)};
     if (count != sizeof(sizes) / sizeof(sizes[0])) {
       throw std::invalid_argument("ABI size table length mismatch");
     }
@@ -443,6 +444,24 @@ int rsc_batch_restore_ball_extra_hit_order(RscBatch *batch, uint32_t arena,
   return guarded([&] {
     *restored = batch->batch->restore_ball_extra_hit_order(
         arena, {car_order, num_cars});
+  });
+}
+
+int rsc_batch_restore_car_update_order(RscBatch *batch, uint32_t arena,
+                                       const uint32_t *car_order,
+                                       uint32_t num_cars, bool *restored) {
+  return guarded([&] {
+    *restored =
+        batch->batch->restore_car_update_order(arena, {car_order, num_cars});
+  });
+}
+
+int rsc_batch_restore_retained_pair_order(RscBatch *batch, uint32_t arena,
+                                          const BodyPair *pairs, uint32_t count,
+                                          bool *restored) {
+  return guarded([&] {
+    *restored =
+        batch->batch->restore_retained_pair_order(arena, {pairs, count});
   });
 }
 

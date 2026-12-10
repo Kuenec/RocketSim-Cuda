@@ -139,6 +139,12 @@ int rsc_batch_restore_dynamic_proxy_order(RscBatch *batch, uint32_t arena,
 int rsc_batch_restore_ball_extra_hit_order(RscBatch *batch, uint32_t arena,
                                            const uint32_t *car_order,
                                            uint32_t num_cars, bool *restored);
+int rsc_batch_restore_car_update_order(RscBatch *batch, uint32_t arena,
+                                       const uint32_t *car_order,
+                                       uint32_t num_cars, bool *restored);
+int rsc_batch_restore_retained_pair_order(RscBatch *batch, uint32_t arena,
+                                          const rocketsim_cuda::BodyPair *pairs,
+                                          uint32_t count, bool *restored);
 int rsc_batch_refresh_collision_bounds(RscBatch *batch, uint32_t arena);
 int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena);
 int rsc_batch_set_ball_state(RscBatch *batch, uint32_t arena,
