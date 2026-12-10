@@ -420,6 +420,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(ball_into_walls);
 
+    let mut car_on_car = base(
+        "soccar_car_on_car_inertia_import".into(),
+        GameMode::Soccar,
+        team_layout(1, 1, 0),
+    );
+    car_on_car.arenas = 16;
+    car_on_car.ticks = scale(4000);
+    car_on_car.seed = 542;
+    car_on_car.actions = (0..20)
+        .map(|k| (scale(200) * k + 1, Action::CarOnCarInertiaImport))
+        .collect();
+    out.push(car_on_car);
+
     for ticks_per_step in [1, 8] {
         let mut overdriven = base(
             format!("soccar_2v2_overdriven_controls_x{ticks_per_step}"),

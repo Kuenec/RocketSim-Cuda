@@ -114,6 +114,7 @@ pub enum Action {
     KickoffMaskedRng,
     CarsCollide,
     CarsOnRoof,
+    CarOnCarInertiaImport,
     CarsOnSideWalls,
     CarsIntoGoalBacks,
     CarOps,
@@ -671,6 +672,54 @@ fn ball_into_walls(rng: &mut SplitMix) -> PhysState {
         vel: Vec3A::new(vel_x, vel_y, -rng.range(0.0, 1500.0)),
         ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
     }
+}
+
+fn car_on_car_inertia_import(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let rot_mat = Mat3A::from_rotation_z(rng.range(-std::f32::consts::PI, std::f32::consts::PI));
+    let ground = Vec3A::new(rng.range(-2000.0, 2000.0), rng.range(-3000.0, 3000.0), 17.0);
+    let lift = Vec3A::new(
+        rng.range(-20.0, 20.0),
+        rng.range(-10.0, 10.0),
+        rng.range(38.0, 50.0),
+    );
+    let placements = [
+        (ground, Vec3A::ZERO),
+        (
+            ground + rot_mat * lift,
+            Vec3A::new(0.0, 0.0, -rng.range(0.0, 300.0)),
+        ),
+    ];
+    for (c, (pos, vel)) in placements.into_iter().enumerate() {
+        let core = CarCore {
+            phys: PhysState {
+                pos,
+                rot_mat,
+                vel,
+                ang_vel: Vec3A::ZERO,
+            },
+            ..CarCore::DEFAULT
+        };
+        arena.place_car(c, core);
+        ours.set_car_state(i, c as u32, &ffi_core(&core))?;
+    }
+    for c in 0..placements.len() {
+        let id = arena
+            .car_body_id(c)
+            .ok_or_else(|| "car on car needs two cars".to_string())?;
+        let mut state = arena.body_state(id).map_err(|e| e.to_string())?;
+        state.inv_inertia_tensor_world *= 1.125;
+        expect_same_outcome(
+            "car body state",
+            arena.set_body_state(id, state),
+            ours.set_body_state(i, id.index() as u32, &to_ffi_body_state(&state))?,
+        )?;
+    }
+    Ok(())
 }
 
 struct ControlState {
@@ -1375,6 +1424,12 @@ fn apply_action(
                     arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
                 }
+            }
+        }
+        Action::CarOnCarInertiaImport => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                car_on_car_inertia_import(arena, ours, i as u32, rng)
+                    .map_err(|e| format!("car on car, arena {i} at tick {tick}: {e}"))?;
             }
         }
         Action::CarsOnRoof => {
