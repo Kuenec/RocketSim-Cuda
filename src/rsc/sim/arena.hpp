@@ -935,13 +935,12 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
   if (plan == CarPhasePlan::Parallel) {
     for (uint32_t c = lanes.lane; c < a.num_cars; c += lanes.size) {
       sc.was_on_ground[c] = a.cars[c].state.cache.is_on_ground;
-      CarPreTick pre;
-      sc.vehicle_run[c] =
-          car_pre_tick_begin(a.cars[c], w, a.rng, st.mode, a.mutators,
-                             sc.tick_start_basis[c], sc.tick_start[c], pre);
+      sc.vehicle_run[c] = car_pre_tick_begin(a.cars[c], w, a.rng, st.mode,
+                                             a.mutators, sc.tick_start_basis[c],
+                                             sc.tick_start[c], sc.pre_ticks[c]);
       if (sc.vehicle_run[c]) {
-        car_pre_tick_finish(a.cars[c], w, a.mutators, pre, sc.tick_start_basis,
-                            sc.rays[c],
+        car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
+                            sc.tick_start_basis, sc.rays[c],
                             per_wheel ? &sc.real_throttle[c] : nullptr);
       }
     }
