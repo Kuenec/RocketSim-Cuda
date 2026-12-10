@@ -117,6 +117,7 @@ pub enum Action {
     BallWake,
     BallSleep,
     SleepingBallNearMiss,
+    CarIntoSleepingBall,
     NegativeZeroVelocities,
     PhysicsEdit,
     KickoffMaskedSeeded,
@@ -2207,6 +2208,43 @@ fn apply_action(
                     pos: Vec3A::new(side, side, 750.0),
                     rot_mat: Mat3A::from_rotation_z(std::f32::consts::FRAC_PI_4),
                     vel: Vec3A::new(0.0, 0.0, -200.0),
+                    ang_vel: Vec3A::ZERO,
+                };
+                let core = CarCore {
+                    phys,
+                    ..CarCore::DEFAULT
+                };
+                arena.place_car(0, core);
+                ours.set_car_state(i as u32, 0, &ffi_core(&core))?;
+            }
+        }
+        Action::CarIntoSleepingBall => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let ball_pos = Vec3A::new(
+                    rng.range(-3000.0, 3000.0),
+                    rng.range(-4000.0, 4000.0),
+                    rng.range(91.3, 92.0),
+                );
+                let mut ball = *arena.get_ball_state();
+                ball.phys = PhysState {
+                    pos: ball_pos,
+                    rot_mat: Mat3A::IDENTITY,
+                    vel: Vec3A::ZERO,
+                    ang_vel: Vec3A::ZERO,
+                };
+                arena.set_ball_state(ball);
+                let mut ours_ball = ours.snapshot(i as u32)?.ball;
+                ours_ball.phys = to_ffi_phys(&ball.phys);
+                ours.set_ball_state(i as u32, &ours_ball)?;
+                arena.sleep_ball();
+                ours.sleep_ball(i as u32)?;
+                let heading = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+                let toward_ball = Vec3A::new(heading.cos(), heading.sin(), 0.0);
+                let rot_mat = Mat3A::from_rotation_z(heading + rng.range(-0.6, 0.6));
+                let phys = PhysState {
+                    pos: ball_pos.with_z(17.0) - toward_ball * rng.range(160.0, 220.0),
+                    rot_mat,
+                    vel: toward_ball * rng.range(300.0, 1200.0),
                     ang_vel: Vec3A::ZERO,
                 };
                 let core = CarCore {

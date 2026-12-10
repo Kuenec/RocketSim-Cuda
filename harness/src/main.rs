@@ -500,6 +500,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(wheel_seeds);
 
+    let mut sleeping_ball_touch = base(
+        "soccar_1v1_sleeping_ball_touch".into(),
+        GameMode::Soccar,
+        team_layout(1, 1, 0),
+    );
+    sleeping_ball_touch.arenas = 16;
+    sleeping_ball_touch.ticks = scale(3000);
+    sleeping_ball_touch.seed = 548;
+    sleeping_ball_touch.actions = (0..30)
+        .map(|k| (scale(100) * k + 1, Action::CarIntoSleepingBall))
+        .collect();
+    out.push(sleeping_ball_touch);
+
     let mut config_errors = base("soccar_config_errors".into(), GameMode::Soccar, Vec::new());
     config_errors.ticks = 2;
     config_errors.actions = vec![(1, Action::ConfigErrors)];
