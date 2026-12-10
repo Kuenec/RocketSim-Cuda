@@ -6,8 +6,8 @@ publish = false
 
 [dependencies]
 glam = "0.34"
-rocketsim = { git = "https://github.com/ZealanL/RocketSim", tag = "v0.3.6", features = ["serde"] }
-rocketsim_test = { git = "https://github.com/ZealanL/RocketSim", tag = "v0.3.6" }
+rocketsim = { path = "../build/upstream/rs/rocketsim", features = ["serde"] }
+rocketsim_test = { path = "../build/upstream/rs/rocketsim_test" }
 serde = { version = "1", features = ["derive"] }
 
 [features]
