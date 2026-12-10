@@ -98,6 +98,12 @@ pub enum CarStatePath {
     Full,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum CarOrder {
+    BallExtraHit,
+    Update,
+}
+
 #[derive(Clone, Copy)]
 pub enum PadDueStep {
     PlaceOwner,
@@ -127,7 +133,9 @@ pub enum Action {
     SleepingBallNearMiss,
     CarsIntoSleepingBall(usize),
     RestoreProxyOrder,
-    RestoreExtraHitOrder,
+    RestoreCarOrder(CarOrder),
+    RestorePairOrder,
+    CarsDropTogether,
     NegativeZeroVelocities,
     PhysicsEdit,
     KickoffMaskedSeeded,
@@ -459,7 +467,7 @@ fn restore_proxy_order_both(
     Ok(expected)
 }
 
-fn shuffle_car_order(order: &mut [usize], rng: &mut SplitMix) {
+fn shuffle_in_place<T>(order: &mut [T], rng: &mut SplitMix) {
     for k in (1..order.len()).rev() {
         order.swap(k, rng.below(k as u64 + 1) as usize);
     }
@@ -493,7 +501,7 @@ fn restore_proxy_orders(
 ) -> Result<(), String> {
     let mut order: Vec<usize> = (0..num_cars).collect();
     let shuffle = |order: &mut Vec<usize>, rng: &mut SplitMix| {
-        shuffle_car_order(order, rng);
+        shuffle_in_place(order, rng);
         rng.below(order.len() as u64 + 1) as usize
     };
     let ball_position = shuffle(&mut order, rng);
@@ -544,36 +552,134 @@ fn restore_proxy_orders(
     Ok(())
 }
 
-fn restore_extra_hit_order_both(
+fn restore_car_order_both(
     arena: &mut Arena,
     ours: &mut ffi::Batch,
     i: u32,
+    which: CarOrder,
     car_order: &[usize],
 ) -> Result<(), String> {
-    let expected = arena.restore_ball_extra_hit_order(car_order);
     let ours_order: Vec<u32> = car_order.iter().map(|&car| car as u32).collect();
-    let actual = ours.restore_ball_extra_hit_order(i, &ours_order)?;
+    let (expected, actual) = match which {
+        CarOrder::BallExtraHit => (
+            arena.restore_ball_extra_hit_order(car_order),
+            ours.restore_ball_extra_hit_order(i, &ours_order)?,
+        ),
+        CarOrder::Update => (
+            arena.restore_car_update_order(car_order),
+            ours.restore_car_update_order(i, &ours_order)?,
+        ),
+    };
     if expected != actual {
         return Err(format!(
-            "restore_ball_extra_hit_order({car_order:?}): expected {expected}, got {actual}"
+            "restore {which:?} car order {car_order:?}: expected {expected}, got {actual}"
         ));
     }
     Ok(())
 }
 
-fn restore_extra_hit_orders(
+fn restore_car_orders(
     arena: &mut Arena,
     ours: &mut ffi::Batch,
     i: u32,
+    which: CarOrder,
     num_cars: usize,
     rng: &mut SplitMix,
 ) -> Result<(), String> {
     let mut order: Vec<usize> = (0..num_cars).collect();
-    shuffle_car_order(&mut order, rng);
+    shuffle_in_place(&mut order, rng);
     for bad_order in invalid_car_orders(&order, num_cars) {
-        restore_extra_hit_order_both(arena, ours, i, &bad_order)?;
+        restore_car_order_both(arena, ours, i, which, &bad_order)?;
     }
-    restore_extra_hit_order_both(arena, ours, i, &order)
+    restore_car_order_both(arena, ours, i, which, &order)
+}
+
+fn restore_pair_order_both(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    pairs: &[(BodyId, BodyId)],
+) -> Result<(), String> {
+    let ours_pairs: Vec<ffi::BodyPair> = pairs
+        .iter()
+        .map(|&(body0, body1)| ffi::BodyPair {
+            body0: body0.index() as u32,
+            body1: body1.index() as u32,
+        })
+        .collect();
+    let expected = arena.restore_retained_pair_order(pairs);
+    let actual = ours.restore_retained_pair_order(i, &ours_pairs)?;
+    if expected != actual {
+        return Err(format!(
+            "restore_retained_pair_order({pairs:?}): expected {expected}, got {actual}"
+        ));
+    }
+    Ok(())
+}
+
+fn restore_pair_orders(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let manifolds: Vec<ContactManifold> = arena.contact_manifolds().collect();
+    let mut pairs: Vec<(BodyId, BodyId)> = manifolds
+        .iter()
+        .map(|m| {
+            if rng.below(2) == 0 {
+                (m.body0, m.body1)
+            } else {
+                (m.body1, m.body0)
+            }
+        })
+        .collect();
+    shuffle_in_place(&mut pairs, rng);
+    let ball = arena.ball_body_id();
+    let mut invalid = vec![vec![(ball, ball)]];
+    if let Some(&first) = pairs.first() {
+        let mut twice = pairs.clone();
+        twice.push((first.1, first.0));
+        invalid.push(twice);
+        let mut missing = pairs.clone();
+        missing.push((ball, ball));
+        invalid.push(missing);
+    }
+    for bad in &invalid {
+        restore_pair_order_both(arena, ours, i, bad)?;
+    }
+    restore_pair_order_both(arena, ours, i, &pairs)
+}
+
+fn cars_drop_together(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: usize,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let height = rng.range(40.0, 120.0);
+    let base = Vec3A::new(
+        rng.range(-2500.0, 2500.0),
+        rng.range(-3500.0, 3500.0),
+        height,
+    );
+    for car in 0..arena.num_cars() {
+        let offset = Vec3A::new(400.0 * car as f32, rng.range(-50.0, 50.0), 0.0);
+        let core = CarCore {
+            phys: PhysState {
+                pos: base + offset,
+                rot_mat: Mat3A::from_rotation_z(
+                    rng.range(-std::f32::consts::PI, std::f32::consts::PI),
+                ),
+                vel: Vec3A::ZERO,
+                ang_vel: Vec3A::ZERO,
+            },
+            ..CarCore::DEFAULT
+        };
+        arena.place_car(car, core);
+        ours.set_car_state(i as u32, car as u32, &ffi_core(&core))?;
+    }
+    Ok(())
 }
 
 fn set_pad_state_both(
@@ -2586,9 +2692,19 @@ fn apply_action(
                 restore_proxy_orders(arena, ours, i as u32, scenario.cars.len(), rng)?;
             }
         }
-        Action::RestoreExtraHitOrder => {
+        Action::RestoreCarOrder(which) => {
             for (i, arena) in upstream.iter_mut().enumerate() {
-                restore_extra_hit_orders(arena, ours, i as u32, scenario.cars.len(), rng)?;
+                restore_car_orders(arena, ours, i as u32, which, scenario.cars.len(), rng)?;
+            }
+        }
+        Action::RestorePairOrder => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                restore_pair_orders(arena, ours, i as u32, rng)?;
+            }
+        }
+        Action::CarsDropTogether => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                cars_drop_together(arena, ours, i, rng)?;
             }
         }
         Action::CarsIntoSleepingBall(count) => {

@@ -12,7 +12,9 @@ use std::time::Instant;
 use rocketsim::{BallRotationMode, CarControls, DemoMode, GameMode, Team};
 use rocketsim_test::rlpr::Recording;
 
-use scenario::{Action, Backend, CarStatePath, ControlSource, MutatorChange, PadDueStep, Scenario};
+use scenario::{
+    Action, Backend, CarOrder, CarStatePath, ControlSource, MutatorChange, PadDueStep, Scenario,
+};
 
 enum Command {
     Gate,
@@ -347,6 +349,53 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(ceiling_wheels);
 
+    let mut car_update_order = base(
+        "soccar_2v2_car_update_order".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    car_update_order.arenas = 16;
+    car_update_order.ticks = scale(3000);
+    car_update_order.controls = ControlSource::Idle;
+    car_update_order.seed = 557;
+    car_update_order.actions = (0..30)
+        .flat_map(|k| {
+            let at = scale(100) * k + 1;
+            let placement = if k % 2 == 0 {
+                Action::CarsDropTogether
+            } else {
+                Action::CarSlidesOnRoof
+            };
+            [
+                (at, Action::RestoreCarOrder(CarOrder::Update)),
+                (at, placement),
+            ]
+        })
+        .collect();
+    out.push(car_update_order);
+
+    let mut pair_order = base(
+        "soccar_3v3_pair_order".into(),
+        GameMode::Soccar,
+        team_layout(3, 3, 0),
+    );
+    pair_order.arenas = 16;
+    pair_order.ticks = scale(3000);
+    pair_order.seed = 558;
+    pair_order.physics_access = true;
+    pair_order.actions = (0..30)
+        .flat_map(|k| {
+            let at = scale(100) * k + 1;
+            let placement = if k % 2 == 0 {
+                Action::CarsCollide
+            } else {
+                Action::CarsIntoSleepingBall(3)
+            };
+            [(at, placement), (at + scale(40), Action::RestorePairOrder)]
+        })
+        .collect();
+    out.push(pair_order);
+
     let mut flip_clock_imports = base(
         "soccar_2v2_flip_clock_imports".into(),
         GameMode::Soccar,
@@ -597,7 +646,7 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .flat_map(|k| {
             let at = scale(100) * k + 1;
             [
-                (at, Action::RestoreExtraHitOrder),
+                (at, Action::RestoreCarOrder(CarOrder::BallExtraHit)),
                 (at, Action::CarsIntoSleepingBall(2)),
             ]
         })
