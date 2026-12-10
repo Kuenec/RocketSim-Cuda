@@ -106,6 +106,7 @@ pub enum ManifoldCacheEdit {
     ResupplyStored,
     KeepDynamicPairs,
     Clear,
+    PreserveCheckpointOrder,
 }
 
 #[derive(Clone, Copy)]
@@ -1350,6 +1351,10 @@ fn edit_manifold_cache(
         ManifoldCacheEdit::Clear => {
             arena.clear_persistent_manifolds();
             ours.clear_persistent_manifolds(i)
+        }
+        ManifoldCacheEdit::PreserveCheckpointOrder => {
+            arena.preserve_checkpoint_contact_order();
+            ours.preserve_checkpoint_contact_order(i)
         }
     }
 }

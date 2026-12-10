@@ -668,6 +668,45 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(manifold_order_edits);
 
+    let mut checkpoint_contact_order = base(
+        "soccar_2v2_checkpoint_contact_order".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    checkpoint_contact_order.arenas = 16;
+    checkpoint_contact_order.ticks = scale(6000);
+    checkpoint_contact_order.seed = 565;
+    checkpoint_contact_order.actions = (0..12)
+        .flat_map(|k| {
+            let start = scale(500) * k + 1;
+            let edits = if k % 2 == 0 {
+                vec![
+                    (
+                        start + scale(30),
+                        Action::EditManifoldCache(ManifoldCacheEdit::PreserveCheckpointOrder),
+                    ),
+                    (
+                        start + scale(400),
+                        Action::EditManifoldCache(ManifoldCacheEdit::Clear),
+                    ),
+                ]
+            } else {
+                vec![
+                    (
+                        start + scale(20),
+                        Action::EditManifoldCache(ManifoldCacheEdit::Clear),
+                    ),
+                    (
+                        start + scale(20),
+                        Action::EditManifoldCache(ManifoldCacheEdit::PreserveCheckpointOrder),
+                    ),
+                ]
+            };
+            std::iter::once((start, Action::CarsIntoGoalBacks)).chain(edits)
+        })
+        .collect();
+    out.push(checkpoint_contact_order);
+
     let mut ball_into_floor = base(
         "soccar_ball_into_floor".into(),
         GameMode::Soccar,
