@@ -69,11 +69,19 @@ struct VehicleHit {
   uint32_t body_idx;
 };
 
-RS_HD float resolve_single_collision(const RigidBody &body1,
-                                     const RigidBody &body2,
-                                     Vec3A contact_pos_world,
-                                     Vec3A contact_normal_on_b, float time_step,
-                                     float distance) {
+RS_HD float wheel_impulse_denominator(const RigidBody &body,
+                                      const Mat3A &inv_inertia, Vec3A rel,
+                                      Vec3A normal) {
+  Vec3A torque_axis = rel.cross(normal);
+  Vec3A angular = inv_inertia * torque_axis;
+  return body.inv_mass + normal.dot(angular.cross(rel));
+}
+
+RS_HD float
+resolve_single_collision(const RigidBody &body1, const Mat3A &inv_inertia1,
+                         const RigidBody &body2, const Mat3A &inv_inertia2,
+                         Vec3A contact_pos_world, Vec3A contact_normal_on_b,
+                         float time_step, float distance) {
   Vec3A rel_pos1 = contact_pos_world - body1.world_trans.translation;
   Vec3A rel_pos2 = contact_pos_world - body2.world_trans.translation;
   Vec3A vel1 = body1.get_vel_in_local_point(rel_pos1);
@@ -82,10 +90,10 @@ RS_HD float resolve_single_collision(const RigidBody &body1,
   float rel_vel = contact_normal_on_b.dot(vel);
   float positional_error = k_wheel_pushback_erp * -distance / time_step;
   float vel_error = -rel_vel;
-  float denom0 =
-      body1.compute_impulse_denominator(contact_pos_world, contact_normal_on_b);
-  float denom1 =
-      body2.compute_impulse_denominator(contact_pos_world, contact_normal_on_b);
+  float denom0 = wheel_impulse_denominator(body1, inv_inertia1, rel_pos1,
+                                           contact_normal_on_b);
+  float denom1 = wheel_impulse_denominator(body2, inv_inertia2, rel_pos2,
+                                           contact_normal_on_b);
   float jac_diag_ab_inv = 1.0f / (denom0 + denom1);
   float penetration_impulse = positional_error * jac_diag_ab_inv;
   float vel_impulse = vel_error * jac_diag_ab_inv;
@@ -185,8 +193,8 @@ struct WheelInfo {
 
   RS_HD void apply_ray_cast(const World &w, const RigidBody &chassis,
                             const Affine3A &trans, Vec3A front_axle_dir,
-                            const VehicleHit &hit, float time_step,
-                            bool front) {
+                            const VehicleHit &hit, float time_step, bool front,
+                            const Mat3A *car_inertia_bases) {
     const RigidBody &hit_body = w.body(hit.body_idx);
     Vec3A contact_point = hit.point;
     Vec3A contact_normal = hit.normal;
@@ -219,8 +227,19 @@ struct WheelInfo {
                      vehicle_consts::suspension_subtraction;
       if (wheel_trace_len_sq < thresh) {
         float delta = wheel_trace_len_sq - thresh;
-        float result = resolve_single_collision(chassis, hit_body, hit.point,
-                                                hit.normal, time_step, delta);
+        Mat3A chassis_inertia =
+            is_car_hit ? RigidBody::get_inertia_tensor(
+                             car_inertia_bases[chassis.user_pointer],
+                             chassis.inv_inertia_local)
+                       : chassis.inv_inertia_tensor_world;
+        Mat3A hit_inertia = is_car_hit
+                                ? RigidBody::get_inertia_tensor(
+                                      car_inertia_bases[hit_body.user_pointer],
+                                      hit_body.inv_inertia_local)
+                                : hit_body.inv_inertia_tensor_world;
+        float result = resolve_single_collision(
+            chassis, chassis_inertia, hit_body, hit_inertia, hit.point,
+            hit.normal, time_step, delta);
         extra_pushback = result / static_cast<float>(k_num_wheels);
       }
     }
@@ -531,7 +550,8 @@ struct VehicleRL {
   }
 
   RS_HD bool refresh_wheel_contacts(const World &w, const RigidBody &chassis,
-                                    float time_step) {
+                                    float time_step,
+                                    const Mat3A *car_inertia_bases) {
     Affine3A trans = chassis.world_trans;
     Vec3A sources[k_num_wheels];
     Vec3A targets[k_num_wheels];
@@ -550,7 +570,7 @@ struct VehicleRL {
                                         cached_angle, cached_axle)
                            : trans.matrix3.y_axis;
         wheels[i].apply_ray_cast(w, chassis, trans, axle, hits[i], time_step,
-                                 front);
+                                 front, car_inertia_bases);
       } else {
         wheels[i].reset_wheel_suspension();
       }
@@ -577,11 +597,9 @@ struct VehicleRL {
     Vec3A offset = info.contact_point - ground.world_trans.translation;
     if (wheel.extra_pushback > 0.0f && ground.user_idx == UserInfoType::Car) {
       float full = wheel.extra_pushback * static_cast<float>(k_num_wheels);
-      ground.add_linear_rel_pos_impulse(-info.contact_normal * full, offset,
-                                        true, false);
+      apply_wheel_impulse(ground, -info.contact_normal * full, offset);
     }
-    ground.add_linear_rel_pos_impulse(-info.contact_normal, offset, true,
-                                      false);
+    apply_wheel_impulse(ground, -info.contact_normal, offset);
   }
 
   RS_HD void cast_wheel_rays(const World &w, VehicleHit *hits) const {
@@ -619,7 +637,8 @@ struct VehicleRL {
                             const Affine3A &trans, int i, const VehicleHit &hit,
                             float time_step, float handbrake_val,
                             float real_throttle, bool three_wheels,
-                            WheelAxleCache &axles) {
+                            WheelAxleCache &axles,
+                            const Mat3A *car_inertia_bases) {
     WheelInfo &wheel = wheels[i];
     if (!hit.valid) {
       wheel.reset_wheel_suspension();
@@ -630,7 +649,8 @@ struct VehicleRL {
     Vec3A axle = front ? front_axle(trans, wheel.steer_angle, axles.cached,
                                     axles.angle, axles.axle)
                        : trans.matrix3.y_axis;
-    wheel.apply_ray_cast(w, chassis, trans, axle, hit, time_step, front);
+    wheel.apply_ray_cast(w, chassis, trans, axle, hit, time_step, front,
+                         car_inertia_bases);
     wheel.refresh_friction_curves(chassis, trans.translation, hit.normal,
                                   handbrake_val, real_throttle, three_wheels,
                                   !hit_body.is_static_obj());
@@ -655,7 +675,8 @@ struct VehicleRL {
 
   RS_HDI void update(World &w, float time_step, float handbrake_val,
                      float real_throttle, bool three_wheels,
-                     const VehicleHit *precomputed_hits) {
+                     const VehicleHit *precomputed_hits,
+                     const Mat3A *car_inertia_bases) {
     WheelChassis wheel_chassis(w.dyn_body(chassis_body_idx));
     RigidBody &chassis = wheel_chassis.body();
     ConstLocal<Affine3A> trans = chassis.world_trans;
@@ -677,7 +698,7 @@ struct VehicleRL {
     WheelAxleCache axles;
     for (int i = 0; i < k_num_wheels; ++i) {
       wheel_contact(w, chassis, trans, i, hits[i], time_step, handbrake_val,
-                    real_throttle, three_wheels, axles);
+                    real_throttle, three_wheels, axles, car_inertia_bases);
     }
     int num_in_contact = num_wheel_contacts();
     for (int i = 0; i < k_num_wheels; ++i) {

@@ -297,23 +297,6 @@ struct RigidBody {
     apply_impulse_parts(v * scaler, Vec3A::zero(), accum);
   }
 
-  RS_HD void linear_rel_pos_impulse_parts(Vec3A v, Vec3A rel_pos, bool massed,
-                                          Vec3A &lin, Vec3A &ang) const {
-    float scaler = massed ? inv_mass : 1.0f;
-    lin = v * scaler;
-    ang = inv_inertia_tensor_world * rel_pos.cross(v);
-    if (!massed) {
-      ang *= mass;
-    }
-  }
-
-  RS_HD void add_linear_rel_pos_impulse(Vec3A v, Vec3A rel_pos, bool massed,
-                                        bool accum) {
-    Vec3A lin, ang;
-    linear_rel_pos_impulse_parts(v, rel_pos, massed, lin, ang);
-    apply_impulse_parts(lin, ang, accum);
-  }
-
   RS_HD void add_angular_impulse(Vec3A av, bool massed, bool accum) {
     float scaler = massed ? inv_mass : 1.0f;
     apply_impulse_parts(Vec3A::zero(), av * scaler, accum);
@@ -386,13 +369,6 @@ struct RigidBody {
 
   RS_HD float get_mass() const {
     return inv_mass == 0.0f ? 0.0f : 1.0f / inv_mass;
-  }
-
-  RS_HD float compute_impulse_denominator(Vec3A pos, Vec3A normal) const {
-    Vec3A r0 = pos - world_trans.translation;
-    Vec3A c0 = r0.cross(normal);
-    Vec3A vec = (inv_inertia_tensor_world * c0).cross(r0);
-    return inv_mass + normal.dot(vec);
   }
 
   RS_HD Vec3A get_up_vector() const { return world_trans.matrix3.z_axis; }

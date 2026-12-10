@@ -45,17 +45,28 @@ RS_HD void arena_set_car_state(const ArenaStatic &st, Arena &a,
   car_reset_transient_contacts(a.cars[car_idx]);
 }
 
+RS_HD void arena_car_inertia_bases(const Arena &a, const World &w,
+                                   Mat3A *bases) {
+  for (uint32_t c = 0; c < a.num_cars; ++c) {
+    bases[c] = w.body(a.cars[c].rigid_body_idx).world_trans.matrix3;
+  }
+}
+
 RS_HD void arena_refresh_car_sticky_gate(const ArenaStatic &st, Arena &a,
                                          uint32_t car_idx) {
   World w = arena_world(st, a);
-  car_refresh_sticky_gate(a.cars[car_idx], w);
+  Mat3A bases[k_max_cars];
+  arena_car_inertia_bases(a, w, bases);
+  car_refresh_sticky_gate(a.cars[car_idx], w, bases);
 }
 
 RS_HD void arena_refresh_car_contacts(const ArenaStatic &st, Arena &a,
                                       uint32_t car_idx) {
   World w = arena_world(st, a);
   collision_update_aabbs(w);
-  car_refresh_contacts(a.cars[car_idx], w);
+  Mat3A bases[k_max_cars];
+  arena_car_inertia_bases(a, w, bases);
+  car_refresh_contacts(a.cars[car_idx], w, bases);
 }
 
 RS_HD void arena_refresh_car_contact_state(const ArenaStatic &st, Arena &a,

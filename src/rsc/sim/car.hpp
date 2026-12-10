@@ -575,20 +575,22 @@ RS_HD void car_update_contact_state(Car &car, const World &w) {
   contacts.store(car);
 }
 
-RS_HD void car_refresh_sticky_gate(Car &car, const World &w) {
+RS_HD void car_refresh_sticky_gate(Car &car, const World &w,
+                                   const Mat3A *car_inertia_bases) {
   car.sticky_gate_prev = car.vehicle.refresh_wheel_contacts(
-      w, w.body(car.rigid_body_idx), consts::tick_time);
+      w, w.body(car.rigid_body_idx), consts::tick_time, car_inertia_bases);
   car.state.cache.world_wheels_prev =
       static_cast<uint8_t>(car.vehicle.num_world_contacts());
 }
 
-RS_HD void car_refresh_contacts(Car &car, const World &w) {
+RS_HD void car_refresh_contacts(Car &car, const World &w,
+                                const Mat3A *car_inertia_bases) {
   if (car.state.is_demoed) {
     car_reset_transient_contacts(car);
     return;
   }
   car.vehicle.refresh_wheel_contacts(w, w.body(car.rigid_body_idx),
-                                     consts::tick_time);
+                                     consts::tick_time, car_inertia_bases);
   car_update_contact_state(car, w);
   car.state.cache.has_world_contact_normal = false;
   car.state.cache.world_contact_normal = Vec3A::zero();
@@ -1399,6 +1401,7 @@ RS_HD void car_limit_auto_flip_spin(const Car &car, RigidBody &rb) {
 RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
                                 const MutatorConfig &mut,
                                 Mat3A &tick_start_basis,
+                                const Mat3A *car_inertia_bases,
                                 const VehicleHit *precomputed_hits,
                                 float *deferred_throttle) {
   using namespace consts;
@@ -1438,7 +1441,8 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
     return true;
   }
   car.vehicle.update(w, tick_time, s.handbrake_val, quant_throttle,
-                     car.info.config.three_wheels, precomputed_hits);
+                     car.info.config.three_wheels, precomputed_hits,
+                     car_inertia_bases);
   if (refresh_sticky && car.vehicle.num_world_contacts() != 0) {
     Vec3A upwards_dir = car.vehicle.get_upwards_dir_from_wheel_contacts(rb);
     linear_force = car_sticky_force(car, upwards_dir, forward_speed_uu,
