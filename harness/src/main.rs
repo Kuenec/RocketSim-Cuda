@@ -368,6 +368,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         }
     }
 
+    let mut side_walls = base(
+        "soccar_2v2_side_walls".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 2),
+    );
+    side_walls.arenas = 8;
+    side_walls.ticks = scale(3000);
+    side_walls.seed = 520;
+    side_walls.actions = (0..3)
+        .map(|k| (scale(1000) * k + 1, Action::CarsOnSideWalls))
+        .collect();
+    out.push(side_walls);
+
     for ticks_per_step in [1, 8] {
         let mut overdriven = base(
             format!("soccar_2v2_overdriven_controls_x{ticks_per_step}"),

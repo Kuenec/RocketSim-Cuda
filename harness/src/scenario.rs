@@ -112,6 +112,7 @@ pub enum Action {
     KickoffMaskedRng,
     CarsCollide,
     CarsOnRoof,
+    CarsOnSideWalls,
     CarOps,
     SnapshotRoundTrip,
     CrossBatchCopy,
@@ -1339,6 +1340,33 @@ fn apply_action(
                     let core = CarCore {
                         phys,
                         boost: 30.0,
+                        ..CarCore::DEFAULT
+                    };
+                    arena.place_car(c, core);
+                    ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::CarsOnSideWalls => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                for c in 0..scenario.cars.len() {
+                    let side = if (c + i) % 2 == 0 { 1.0 } else { -1.0 };
+                    let yaw = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+                    let rot_mat = Mat3A::from_rotation_y(-side * std::f32::consts::FRAC_PI_2)
+                        * Mat3A::from_rotation_z(yaw);
+                    let phys = PhysState {
+                        pos: Vec3A::new(
+                            side * rng.range(4070.0, 4080.0),
+                            rng.range(-2500.0, 2500.0),
+                            rng.range(300.0, 1600.0),
+                        ),
+                        rot_mat,
+                        vel: rot_mat * Vec3A::new(rng.range(400.0, 1400.0), 0.0, -100.0),
+                        ang_vel: Vec3A::ZERO,
+                    };
+                    let core = CarCore {
+                        phys,
+                        boost: 50.0,
                         ..CarCore::DEFAULT
                     };
                     arena.place_car(c, core);
