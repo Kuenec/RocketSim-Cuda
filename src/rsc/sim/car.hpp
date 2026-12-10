@@ -1582,7 +1582,8 @@ RS_HDI void car_pre_tick_finish(Car &car, World &w, const MutatorConfig &mut,
   float wheel_forward_speed_uu =
       rb.lin_vel == pre.lin_vel_before_jump
           ? pre.forward_speed_uu
-          : forward.dot(quantize_velocity_uu(rb.lin_vel * bt_to_uu));
+          : forward.dot(quantize_velocity_uu(
+                limit_length(rb.lin_vel * bt_to_uu, car::max_speed)));
   car_update_wheel_controls(car, wheel_forward_speed_uu, quant_throttle);
   bool refresh_sticky = car.refresh_sticky_on_step;
   car.refresh_sticky_on_step = false;

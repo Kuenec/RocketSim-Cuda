@@ -515,12 +515,13 @@ RS_HDI bool world_mesh_contact(const World &w, uint16_t slot,
   } else {
     return false;
   }
-  if (!translation_only_mesh(w.body(mesh), group.translation) ||
-      group.translation == Vec3A::zero()) {
+  if (!translation_only_mesh(w.body(mesh), group.translation)) {
     return false;
   }
   group.car = car;
-  group.order = -static_cast<int32_t>(mesh);
+  group.order = group.translation == Vec3A::zero()
+                    ? static_cast<int32_t>(slot)
+                    : -static_cast<int32_t>(mesh);
   return true;
 }
 
@@ -600,6 +601,9 @@ RS_HDI void island_sort_manifolds(World &w) {
     a.active[j] = v;
   }
   hoare_sort(a.active, keys, 0, static_cast<int>(a.num_active) - 1);
+  if (a.supplied_manifold_order) {
+    return;
+  }
   uint32_t start = 0;
   while (start < a.num_active) {
     MeshContactGroup group;

@@ -78,6 +78,7 @@ RS_HD void dispatcher_release_manifold(World &w, uint32_t body0,
 RS_HD void dispatcher_clear(ArenaPhysics &a) {
   a.num_manifolds = 0;
   a.num_active = 0;
+  a.supplied_manifold_order = false;
 }
 
 RS_HD void push_active(World &w, int idx) {

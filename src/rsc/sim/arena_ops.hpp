@@ -394,9 +394,18 @@ RS_HD ManifoldPoint manifold_point_reversed(const ManifoldPoint &p) {
   return r;
 }
 
+struct ContactManifoldOp {
+  PersistentManifold manifold;
+  bool list_has_static_body;
+};
+
 RS_HD void arena_set_contact_manifold(const ArenaStatic &st, Arena &a,
-                                      const PersistentManifold &op) {
+                                      const ContactManifoldOp &seed) {
   World w = arena_world(st, a);
+  if (seed.list_has_static_body && a.phys.num_manifolds == 0) {
+    a.phys.supplied_manifold_order = true;
+  }
+  const PersistentManifold &op = seed.manifold;
   int index = dispatcher_lookup(a.phys, op.body0_idx, op.body1_idx);
   if (index < 0) {
     dispatcher_insert(w, op);
@@ -454,7 +463,7 @@ struct ArenaOp {
     KickoffOp kickoff;
     CarControls controls;
     BodyStateOp body_state;
-    PersistentManifold manifold;
+    ContactManifoldOp contact_manifold;
     WorldWheelNormals wheel_normals;
     ProxyOrderOp proxy_order;
     uint8_t car_order[k_max_cars];
@@ -579,7 +588,7 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     arena_set_body_state(a, op.index, op.body_state);
     break;
   case ArenaOpKind::SetContactManifold:
-    arena_set_contact_manifold(st, a, op.manifold);
+    arena_set_contact_manifold(st, a, op.contact_manifold);
     break;
   case ArenaOpKind::ClearManifolds:
     dispatcher_clear(a.phys);

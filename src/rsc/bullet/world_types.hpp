@@ -125,6 +125,7 @@ struct ArenaPhysics {
   bool ball_only;
   bool skip_separated_special_rows;
   bool pair_order_closed;
+  bool supplied_manifold_order;
   uint32_t error_flags;
   uint32_t puck_hull_count;
   Vec3A puck_hull_points[k_max_hull_points];

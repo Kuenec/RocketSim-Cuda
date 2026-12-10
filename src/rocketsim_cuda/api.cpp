@@ -1890,12 +1890,17 @@ void ArenaBatch::set_contact_manifolds(
     uint32_t arena, std::span<const ContactManifold> manifolds) {
   Impl &im = *impl_;
   im.check_arena(arena);
-  uint32_t body_count = im.st->view().world.num_static_bodies + im.num_cars + 1;
-  for (const rsc::PersistentManifold &m :
-       validated_contact_manifolds(manifolds, body_count)) {
+  uint32_t num_static = im.st->view().world.num_static_bodies;
+  std::vector<rsc::PersistentManifold> stored =
+      validated_contact_manifolds(manifolds, num_static + im.num_cars + 1);
+  bool list_has_static_body = std::any_of(
+      stored.begin(), stored.end(), [&](const rsc::PersistentManifold &m) {
+        return m.body0_idx < num_static || m.body1_idx < num_static;
+      });
+  for (const rsc::PersistentManifold &m : stored) {
     rsc::ArenaOp op{};
     op.kind = rsc::ArenaOpKind::SetContactManifold;
-    op.manifold = m;
+    op.contact_manifold = {m, list_has_static_body};
     im.apply(arena, op);
   }
 }
