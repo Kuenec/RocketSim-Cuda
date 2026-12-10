@@ -10,9 +10,6 @@ rocketsim = { path = "../build/upstream/rs/rocketsim", features = ["serde"] }
 rocketsim_test = { path = "../build/upstream/rs/rocketsim_test" }
 serde = { version = "1", features = ["derive"] }
 
-[features]
-box-triangle-gjk = ["rocketsim/box-triangle-gjk"]
-
 [profile.release]
 debug = true
 lto = true

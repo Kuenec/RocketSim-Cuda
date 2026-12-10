@@ -12,11 +12,7 @@ project(RocketSimCuda VERSION 3.0.0 LANGUAGES CXX)
 option(RSC_ENABLE_CUDA "Build the CUDA backend" ON)
 option(RSC_BUILD_TOOLS "Build verification and benchmark tools" ON)
 option(RSC_NATIVE_ARCH "Optimize host code for the CPU of the build machine" OFF)
-option(RSC_BOX_TRIANGLE_GJK "Use GJK for arena triangle contacts and car impact poses, as upstream's box-triangle-gjk feature" OFF)
 
-if(RSC_BOX_TRIANGLE_GJK)
-  add_compile_definitions(RSC_BOX_TRIANGLE_GJK)
-endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

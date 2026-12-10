@@ -2,57 +2,18 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+build="$root/build/cmake"
+target="$root/build/harness-target"
 
-modes=default
-if [ "${1:-}" = "--mode" ]; then
-	modes=$2
-	shift 2
-fi
-if [ "$modes" = "all" ]; then
-	modes="default gjk"
-fi
-
-gate_mode() {
-	mode=$1
-	shift
-	case "$mode" in
-	default)
-		suffix=""
-		features=""
-		box_triangle_gjk=OFF
-		;;
-	gjk)
-		suffix="-gjk"
-		features="box-triangle-gjk"
-		box_triangle_gjk=ON
-		;;
-	*)
-		echo "unknown mode: $mode (expected default, gjk or all)" >&2
-		exit 2
-		;;
-	esac
-	build="$root/build/cmake$suffix"
-	target="$root/build/harness-target$suffix"
-
-	cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-		-DRSC_BOX_TRIANGLE_GJK="$box_triangle_gjk"
-	cmake --build "$build"
-	RSC_LIB_DIR="$build" cargo build --release --locked \
-		--manifest-path "$root/harness/Cargo.toml" --target-dir "$target" \
-		--features "$features"
-
-	mode_status=0
-	"$build/rsc_libm_check" --quick || mode_status=1
-	"$build/rsc_lanes_check" --quick || mode_status=1
-	"$target/release/rsv3_harness" gate "$@" || mode_status=1
-	return "$mode_status"
-}
+cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build "$build"
+RSC_LIB_DIR="$build" cargo build --release --locked \
+	--manifest-path "$root/harness/Cargo.toml" --target-dir "$target"
 
 status=0
-for mode in $modes; do
-	echo "MODE $mode"
-	gate_mode "$mode" "$@" || status=1
-done
+"$build/rsc_libm_check" --quick || status=1
+"$build/rsc_lanes_check" --quick || status=1
+"$target/release/rsv3_harness" gate "$@" || status=1
 if [ "$status" -eq 0 ]; then
 	echo "ALL GATES PASS"
 else

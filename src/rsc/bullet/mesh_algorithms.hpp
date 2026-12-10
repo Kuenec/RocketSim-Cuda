@@ -23,14 +23,6 @@ RS_HD Affine3A mesh_pair_transform(const Affine3A &mesh_trans, bool identity,
           mesh_to_local.transform_point3a(child.translation)};
 }
 
-RS_HD Affine3A mesh_to_box_transform(const Affine3A &box_trans,
-                                     const Affine3A &mesh_trans, bool flat) {
-  Affine3A box_to_local = box_trans.ext_transpose();
-  Mat3A m =
-      flat ? box_to_local.matrix3 : box_to_local.matrix3 * mesh_trans.matrix3;
-  return {m, box_to_local.transform_point3a(mesh_trans.translation)};
-}
-
 struct GateMeshParams {
   Affine3A box_trans;
   Vec3A half;
@@ -66,8 +58,6 @@ RS_HD GateMeshParams gate_mesh_params(const RigidBody &compound_obj,
           no_angular || identity};
 }
 
-#ifdef RSC_BOX_TRIANGLE_GJK
-
 inline constexpr float k_gjk_loop_max_distance = 10.0f;
 
 struct BoxTriangleGjkContact {
@@ -93,15 +83,6 @@ RS_HD void gate_triangle_gjk(const GateMeshParams &p, const Affine3A &tri_trans,
   t.contact = result.contact;
 }
 
-#else
-
-RS_HD void gate_triangle_sat(const GateMeshParams &p, GateTriangle &t) {
-  t.hit = box_triangle_sat(p.box_trans, p.half, p.margin, t.q,
-                           p.maximum_distance, t.contact);
-}
-
-#endif
-
 RS_HD bool gate_triangle_overlaps(const GateMeshParams &p,
                                   const TriangleShape &tri) {
   Vec3A tri_min = tri.points[0].min(tri.points[1]).min(tri.points[2]);
@@ -123,10 +104,7 @@ RS_HD GateTriangle gate_triangle_in_box(const Affine3A &mesh_to_box,
 
 template <typename Sink> struct GateTriangleCollector {
   const GateMeshParams *params;
-  const Affine3A *tri_trans;
   const TriangleShape *tris;
-  bool have_mesh_to_box;
-  Affine3A mesh_to_box;
   Sink *sink;
 
   RS_HD void process_node(uint32_t triangle_idx) {
@@ -134,19 +112,10 @@ template <typename Sink> struct GateTriangleCollector {
     if (!gate_triangle_overlaps(*params, tri)) {
       return;
     }
-#ifdef RSC_BOX_TRIANGLE_GJK
     sink->push({triangle_idx,
                 {tri.points[0], tri.points[1], tri.points[2]},
                 false,
                 {}});
-#else
-    if (!have_mesh_to_box) {
-      mesh_to_box =
-          mesh_to_box_transform(params->box_trans, *tri_trans, params->flat);
-      have_mesh_to_box = true;
-    }
-    sink->push(gate_triangle_in_box(mesh_to_box, tri, triangle_idx));
-#endif
   }
 };
 
@@ -195,12 +164,8 @@ template <typename Callback> struct GateSerialSink {
   GateManifoldBuilder<Callback> *builder;
 
   RS_HD void push(GateTriangle t) {
-#ifdef RSC_BOX_TRIANGLE_GJK
     gate_triangle_gjk(*params, builder->tri_obj->world_trans,
                       builder->callback->epa_workspace(), t);
-#else
-    gate_triangle_sat(*params, t);
-#endif
     builder->add(t);
   }
 };
@@ -220,8 +185,8 @@ compound_after_child_gate(const World &w, const RigidBody &compound_obj,
     GateManifoldBuilder<Callback> builder(&compound_obj, &other, mesh.tris,
                                           &callback);
     GateSerialSink<Callback> sink{&params, &builder};
-    GateTriangleCollector<GateSerialSink<Callback>> collector{
-        &params, &other.world_trans, mesh.tris, false, {}, &sink};
+    GateTriangleCollector<GateSerialSink<Callback>> collector{&params,
+                                                              mesh.tris, &sink};
     mesh.bvh.report_aabb_overlapping_node(collector, params.local_convex_aabb);
     return builder.finish(out);
   }

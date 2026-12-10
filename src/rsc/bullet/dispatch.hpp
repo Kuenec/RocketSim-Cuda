@@ -418,28 +418,9 @@ RS_HD void gate_job_setup(const World &w, uint32_t pair_idx,
   const RigidBody &rb1 = w.body(proxy1.client_obj_idx);
   job.compound_side = setup.compound_side;
   job.params.box_trans = setup.child_world;
-#ifdef RSC_BOX_TRIANGLE_GJK
   const RigidBody &other = setup.compound_side == 0 ? rb1 : rb0;
   job.target = other.shape.kind == ShapeKind::StaticPlane ? GateTarget::Plane
                                                           : GateTarget::Leader;
-#else
-  const RigidBody &compound_obj = setup.compound_side == 0 ? rb0 : rb1;
-  const RigidBody &other = setup.compound_side == 0 ? rb1 : rb0;
-  job.target = other.shape.kind == ShapeKind::ConvexHull ? GateTarget::Leader
-                                                         : GateTarget::Plane;
-  if (other.shape.kind == ShapeKind::TriangleMesh) {
-    job.target = GateTarget::Mesh;
-    job.params = gate_mesh_params(compound_obj, compound_obj.shape.compound,
-                                  setup.child_world, other);
-    job.mesh_to_box = mesh_to_box_transform(job.params.box_trans,
-                                            other.world_trans, job.params.flat);
-    const MeshView &mesh = w.mesh(other.shape.mesh);
-    job.tris = mesh.tris;
-    job.bvh = &mesh.bvh;
-    job.memo_owner = compound_obj.world_array_idx - w.num_static();
-    job.memo_mesh = other.shape.mesh.mesh_idx;
-  }
-#endif
 }
 
 RS_HD void gate_collect_job_serial(GateJob &job, uint32_t job_idx,
