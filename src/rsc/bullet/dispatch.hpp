@@ -676,6 +676,7 @@ RS_HD Aabb collision_body_aabb(const RigidBody &obj) {
 }
 
 RS_HDI void collision_apply_aabbs(World &w, const Aabb *aabbs) {
+  w.a->pair_order_closed = true;
   for (uint32_t i = 0; i < w.a->num_dyn_bodies; ++i) {
     uint16_t handle =
         static_cast<uint16_t>(w.a->dyn_bodies[i].broadphase_handle);
@@ -686,6 +687,7 @@ RS_HDI void collision_apply_aabbs(World &w, const Aabb *aabbs) {
 }
 
 RS_HD void collision_update_aabbs(World &w) {
+  w.a->pair_order_closed = true;
   for (uint32_t i = 0; i < w.a->num_dyn_bodies; ++i) {
     const RigidBody &body = w.a->dyn_bodies[i];
     const Aabb aabb = collision_body_aabb(body);

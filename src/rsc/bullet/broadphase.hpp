@@ -40,9 +40,35 @@ RS_HDI bool proxies_need_collision(const BroadphaseProxy &p0,
          (p1.collision_filter_group & p0.collision_filter_mask) != 0;
 }
 
-RS_HD int find_pair(const ArenaPhysics &a, uint16_t lo, uint16_t hi) {
+RS_HDI bool proxy_is_static(const BroadphaseProxy &p) {
+  return (p.collision_filter_group & k_group_static) != 0;
+}
+
+RS_HDI uint32_t proxy_dynamic_pair_order(const BroadphaseProxy &p,
+                                         uint16_t handle) {
+  return (static_cast<uint32_t>(p.pair_order) << 16) | handle;
+}
+
+RS_HDI bool pair_first(const BroadphaseProxy &p0, uint16_t handle0,
+                       const BroadphaseProxy &p1, uint16_t handle1) {
+  if (proxy_is_static(p0) || proxy_is_static(p1)) {
+    return handle0 <= handle1;
+  }
+  return proxy_dynamic_pair_order(p0, handle0) <=
+         proxy_dynamic_pair_order(p1, handle1);
+}
+
+RS_HD BroadphasePair oriented_pair(const World &w, uint16_t handle_a,
+                                   uint16_t handle_b) {
+  if (pair_first(w.proxy(handle_a), handle_a, w.proxy(handle_b), handle_b)) {
+    return {handle_a, handle_b};
+  }
+  return {handle_b, handle_a};
+}
+
+RS_HD int find_pair(const ArenaPhysics &a, uint16_t first, uint16_t second) {
   for (uint32_t i = 0; i < a.num_pairs; ++i) {
-    if (a.pairs[i].proxy0 == lo && a.pairs[i].proxy1 == hi) {
+    if (a.pairs[i].proxy0 == first && a.pairs[i].proxy1 == second) {
       return static_cast<int>(i);
     }
   }
@@ -56,25 +82,30 @@ RS_HD void pair_cache_add(World &w, uint16_t handle_a, uint16_t handle_b) {
   if (!proxies_need_collision(w.proxy(handle_a), w.proxy(handle_b))) {
     return;
   }
-  uint16_t lo = handle_a <= handle_b ? handle_a : handle_b;
-  uint16_t hi = handle_a <= handle_b ? handle_b : handle_a;
-  if (find_pair(*w.a, lo, hi) >= 0) {
+  BroadphasePair pair = oriented_pair(w, handle_a, handle_b);
+  if (find_pair(*w.a, pair.proxy0, pair.proxy1) >= 0) {
     return;
   }
   if (w.a->num_pairs >= static_cast<uint32_t>(k_max_pairs)) {
     w.flag_error(k_error_pairs_overflow);
     return;
   }
-  w.a->pairs[w.a->num_pairs++] = {lo, hi};
+  w.a->pairs[w.a->num_pairs++] = pair;
+}
+
+RS_HD void pair_cache_reorient(World &w) {
+  ArenaPhysics &a = *w.a;
+  for (uint32_t i = 0; i < a.num_pairs; ++i) {
+    a.pairs[i] = oriented_pair(w, a.pairs[i].proxy0, a.pairs[i].proxy1);
+  }
 }
 
 RS_HD void dispatcher_release_manifold(World &w, uint32_t body0,
                                        uint32_t body1);
 
 RS_HD void pair_cache_remove(World &w, uint16_t handle_a, uint16_t handle_b) {
-  uint16_t lo = handle_a < handle_b ? handle_a : handle_b;
-  uint16_t hi = handle_a < handle_b ? handle_b : handle_a;
-  int index = find_pair(*w.a, lo, hi);
+  BroadphasePair pair = oriented_pair(w, handle_a, handle_b);
+  int index = find_pair(*w.a, pair.proxy0, pair.proxy1);
   if (index < 0) {
     return;
   }

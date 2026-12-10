@@ -94,6 +94,36 @@ arena_seed_car_world_wheel_normals(Arena &a, uint32_t car_idx,
   car_seed_world_wheel_normals(a.cars[car_idx], normals);
 }
 
+struct ProxyOrderOp {
+  uint8_t car_order[k_max_cars];
+  uint8_t ball_position;
+};
+
+RS_HD void arena_restore_dynamic_proxy_order(const ArenaStatic &st, Arena &a,
+                                             const ProxyOrderOp &op) {
+  World w = arena_world(st, a);
+  uint16_t keys[k_max_dyn_bodies];
+  uint32_t num_keys = 0;
+  for (uint32_t i = 0; i < a.phys.num_dyn_bodies; ++i) {
+    uint16_t handle =
+        static_cast<uint16_t>(a.phys.dyn_bodies[i].broadphase_handle);
+    uint32_t k = num_keys++;
+    while (k > 0 && keys[k - 1] > handle) {
+      keys[k] = keys[k - 1];
+      --k;
+    }
+    keys[k] = handle;
+  }
+  uint32_t next_car = 0;
+  for (uint32_t k = 0; k < num_keys; ++k) {
+    uint32_t body = k == op.ball_position
+                        ? a.ball.rigid_body_idx
+                        : a.cars[op.car_order[next_car++]].rigid_body_idx;
+    w.dyn_proxy(w.body(body).broadphase_handle).pair_order = keys[k];
+  }
+  pair_cache_reorient(w);
+}
+
 RS_HD void arena_seed_car_previous_extra_hit(Arena &a, uint32_t car_idx) {
   CarState &state = a.cars[car_idx].state;
   state.has_last_extra_hit_tick = true;
@@ -389,7 +419,8 @@ enum class ArenaOpKind : uint8_t {
   RespawnCar,
   DemolishCar,
   SeedCarPreviousExtraHit,
-  SeedCarWorldWheelNormals
+  SeedCarWorldWheelNormals,
+  RestoreDynamicProxyOrder
 };
 
 struct ArenaOp {
@@ -406,6 +437,7 @@ struct ArenaOp {
     BodyStateOp body_state;
     PersistentManifold manifold;
     WorldWheelNormals wheel_normals;
+    ProxyOrderOp proxy_order;
   };
 };
 
@@ -554,6 +586,9 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     break;
   case ArenaOpKind::SeedCarWorldWheelNormals:
     arena_seed_car_world_wheel_normals(a, op.index, op.wheel_normals);
+    break;
+  case ArenaOpKind::RestoreDynamicProxyOrder:
+    arena_restore_dynamic_proxy_order(st, a, op.proxy_order);
     break;
   }
 }

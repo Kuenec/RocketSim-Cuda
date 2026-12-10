@@ -791,6 +791,7 @@ uint32_t world_add_dynamic_body(World &w, RigidBody body, uint8_t group,
   proxy.client_obj_idx = body_idx;
   proxy.collision_filter_group = group;
   proxy.collision_filter_mask = mask;
+  proxy.pair_order = handle;
   proxy.aabb = aabb;
   proxy.cell_idx = grid_cell_index(*w.s, idx);
   proxy.indices[0] = idx[0];

@@ -1363,6 +1363,40 @@ void ArenaBatch::seed_car_world_wheel_normals(
   impl_->apply(arena, op);
 }
 
+bool ArenaBatch::restore_dynamic_proxy_order(
+    uint32_t arena, std::span<const uint32_t> car_order,
+    uint32_t ball_position) {
+  Impl &im = *impl_;
+  im.check_arena(arena);
+  if (car_order.size() != im.num_cars || ball_position > car_order.size()) {
+    return false;
+  }
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::RestoreDynamicProxyOrder;
+  bool seen[rsc::k_max_cars] = {};
+  for (size_t k = 0; k < car_order.size(); ++k) {
+    uint32_t car = car_order[k];
+    if (car >= im.num_cars || seen[car]) {
+      return false;
+    }
+    seen[car] = true;
+    op.proxy_order.car_order[k] = static_cast<uint8_t>(car);
+  }
+  op.proxy_order.ball_position = static_cast<uint8_t>(ball_position);
+  size_t phys = offsetof(rsc::Arena, phys);
+  uint32_t num_manifolds = 0;
+  bool closed = false;
+  im.read_raw(arena, phys + offsetof(rsc::ArenaPhysics, num_manifolds),
+              sizeof(num_manifolds), &num_manifolds);
+  im.read_raw(arena, phys + offsetof(rsc::ArenaPhysics, pair_order_closed),
+              sizeof(closed), &closed);
+  if (num_manifolds != 0 || closed) {
+    return false;
+  }
+  im.apply(arena, op);
+  return true;
+}
+
 void ArenaBatch::clear_persistent_manifolds(uint32_t arena) {
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::ClearManifolds;
@@ -1615,6 +1649,9 @@ ContactManifold contact_manifold_to_public(const rsc::PersistentManifold &m) {
 constexpr size_t k_dyn_bodies_offset =
     offsetof(rsc::Arena, phys) + offsetof(rsc::ArenaPhysics, dyn_bodies);
 
+constexpr size_t k_dyn_proxies_offset =
+    offsetof(rsc::Arena, phys) + offsetof(rsc::ArenaPhysics, dyn_proxies);
+
 }
 
 StateError::StateError(const StateErrorInfo &error)
@@ -1678,6 +1715,24 @@ static rsc::RigidBody read_body(ArenaBatch::Impl &im, uint32_t arena,
   return rb;
 }
 
+static uint32_t read_collision_order(ArenaBatch::Impl &im, uint32_t arena,
+                                     uint32_t handle) {
+  const rsc::StaticWorldData &world = im.st->view().world;
+  rsc::BroadphaseProxy proxy;
+  if (handle <= world.num_static_bodies) {
+    proxy = world.static_proxies[handle - 1];
+  } else {
+    im.read_raw(arena,
+                k_dyn_proxies_offset + (handle - world.num_static_bodies - 1) *
+                                           sizeof(rsc::BroadphaseProxy),
+                sizeof(proxy), &proxy);
+  }
+  if (rsc::proxy_is_static(proxy)) {
+    return handle;
+  }
+  return rsc::proxy_dynamic_pair_order(proxy, static_cast<uint16_t>(handle));
+}
+
 BodyInfo ArenaBatch::body_info(uint32_t arena, uint32_t body) {
   rsc::RigidBody rb = read_body(*impl_, arena, body);
   rsc::Aabb aabb = rb.shape.get_aabb(rb.world_trans);
@@ -1687,7 +1742,7 @@ BodyInfo ArenaBatch::body_info(uint32_t arena, uint32_t body) {
           {to_public(aabb.min), to_public(aabb.max)},
           rb.contact_breaking_threshold,
           rb.contact_processing_threshold,
-          rb.broadphase_handle,
+          read_collision_order(*impl_, arena, rb.broadphase_handle),
           rb.collision_flags};
 }
 

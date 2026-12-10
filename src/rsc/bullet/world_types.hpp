@@ -43,6 +43,7 @@ struct BroadphaseProxy {
   uint32_t client_obj_idx;
   uint8_t collision_filter_group;
   uint8_t collision_filter_mask;
+  uint16_t pair_order;
   Aabb aabb;
   uint32_t cell_idx;
   uint32_t indices[3];
@@ -113,6 +114,7 @@ struct ArenaPhysics {
   Vec3A gravity;
   bool ball_only;
   bool skip_separated_special_rows;
+  bool pair_order_closed;
   uint32_t error_flags;
   uint32_t puck_hull_count;
   Vec3A puck_hull_points[k_max_hull_points];

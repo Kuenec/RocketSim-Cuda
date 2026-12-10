@@ -426,6 +426,17 @@ int rsc_batch_seed_car_world_wheel_normals(
   });
 }
 
+int rsc_batch_restore_dynamic_proxy_order(RscBatch *batch, uint32_t arena,
+                                          const uint32_t *car_order,
+                                          uint32_t num_cars,
+                                          uint32_t ball_position,
+                                          bool *restored) {
+  return guarded([&] {
+    *restored = batch->batch->restore_dynamic_proxy_order(
+        arena, {car_order, num_cars}, ball_position);
+  });
+}
+
 int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena) {
   return guarded([&] { batch->batch->clear_persistent_manifolds(arena); });
 }
