@@ -77,6 +77,7 @@ impl SplitMix {
 pub enum ControlSource {
     Idle,
     BoostHeld,
+    SupersonicJumps,
     Random,
     Overdriven,
     Recording(Arc<Vec<Vec<CarControls>>>),
@@ -96,6 +97,13 @@ pub enum MutatorChange {
 pub enum ManifoldReversal {
     CarCar,
     CarSoccarMesh,
+}
+
+#[derive(Clone, Copy)]
+pub enum ManifoldCacheEdit {
+    ResupplyStored,
+    KeepDynamicPairs,
+    Clear,
 }
 
 #[derive(Clone, Copy)]
@@ -151,6 +159,7 @@ pub enum Action {
     CarOnCarInertiaImport,
     CarSlidesOnRoof,
     ReverseManifolds(ManifoldReversal),
+    EditManifoldCache(ManifoldCacheEdit),
     JumpFlags(CarStatePath),
     ReseedCars,
     PadApproach,
@@ -158,6 +167,7 @@ pub enum Action {
     PadDue(PadDueStep),
     CarsOnSideWalls,
     CarsIntoGoalBacks,
+    CarsAtMaxSpeed,
     CarsOverGoalFloorEdge,
     BallOnRoof,
     BallOnFloor,
@@ -1239,6 +1249,34 @@ fn lift_ball_and_reseed(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Res
 
 const SOCCAR_PLANE_BODIES: usize = 6;
 
+fn edit_manifold_cache(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    edit: ManifoldCacheEdit,
+) -> Result<(), String> {
+    let num_static = arena.ball_body_id().index();
+    let manifolds: Vec<ContactManifold> = arena.contact_manifolds().collect();
+    match edit {
+        ManifoldCacheEdit::ResupplyStored => {
+            set_manifolds_both("resupplied manifolds", arena, ours, i, &manifolds)
+        }
+        ManifoldCacheEdit::KeepDynamicPairs => {
+            let dynamic: Vec<ContactManifold> = manifolds
+                .into_iter()
+                .filter(|m| m.body0.index() >= num_static && m.body1.index() >= num_static)
+                .collect();
+            arena.clear_persistent_manifolds();
+            ours.clear_persistent_manifolds(i)?;
+            set_manifolds_both("dynamic manifolds", arena, ours, i, &dynamic)
+        }
+        ManifoldCacheEdit::Clear => {
+            arena.clear_persistent_manifolds();
+            ours.clear_persistent_manifolds(i)
+        }
+    }
+}
+
 fn reverse_manifolds(
     arena: &mut Arena,
     ours: &mut ffi::Batch,
@@ -1611,6 +1649,21 @@ pub fn run(
                 let controls = match &scenario.controls {
                     ControlSource::Idle => CarControls::DEFAULT,
                     ControlSource::BoostHeld => CarControls::DEFAULT.with_boost(true),
+                    ControlSource::SupersonicJumps => {
+                        let st = &mut control_states[a * num_cars + c];
+                        if st.hold == 0 {
+                            st.current = CarControls {
+                                throttle: 1.0,
+                                steer: rng.axis(1.0),
+                                jump: rng.below(2) == 0,
+                                boost: true,
+                                ..CarControls::DEFAULT
+                            };
+                            st.hold = 1 + rng.below(8) as u32;
+                        }
+                        st.hold -= 1;
+                        st.current
+                    }
                     ControlSource::Random | ControlSource::Overdriven => {
                         let limit = match scenario.controls {
                             ControlSource::Overdriven => 3.0,
@@ -2198,6 +2251,11 @@ fn apply_action(
                 reverse_manifolds(arena, ours, i as u32, reversal)?;
             }
         }
+        Action::EditManifoldCache(edit) => {
+            for (i, arena) in upstream.iter_mut().enumerate().filter(|(i, _)| i % 2 == 1) {
+                edit_manifold_cache(arena, ours, i as u32, edit)?;
+            }
+        }
         Action::CarOnCarInertiaImport => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 car_on_car_inertia_import(arena, ours, i as u32, rng)
@@ -2529,6 +2587,28 @@ fn apply_action(
                         boost: 50.0,
                         ..CarCore::DEFAULT
                     };
+                    arena.place_car(c, core);
+                    ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::CarsAtMaxSpeed => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                for c in 0..scenario.cars.len() {
+                    let rot_mat = Mat3A::from_rotation_z(
+                        rng.range(-std::f32::consts::PI, std::f32::consts::PI),
+                    );
+                    let phys = PhysState {
+                        pos: Vec3A::new(
+                            rng.range(-2500.0, 2500.0),
+                            rng.range(-3500.0, 3500.0),
+                            17.0,
+                        ),
+                        rot_mat,
+                        vel: rot_mat * Vec3A::new(rng.range(2250.0, 2300.0), 0.0, 0.0),
+                        ang_vel: Vec3A::ZERO,
+                    };
+                    let core = CarCore::grounded(phys, 100.0);
                     arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
                 }

@@ -13,8 +13,8 @@ use rocketsim::{BallRotationMode, CarControls, DemoMode, GameMode, Team};
 use rocketsim_test::rlpr::Recording;
 
 use scenario::{
-    Action, Backend, CarOrder, CarStatePath, ControlSource, ManifoldReversal, MutatorChange,
-    PadDueStep, Scenario,
+    Action, Backend, CarOrder, CarStatePath, ControlSource, ManifoldCacheEdit, ManifoldReversal,
+    MutatorChange, PadDueStep, Scenario,
 };
 
 enum Command {
@@ -553,6 +553,20 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(goal_backs);
 
+    let mut supersonic_jumps = base(
+        "soccar_2v2_supersonic_jumps".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    supersonic_jumps.arenas = 16;
+    supersonic_jumps.ticks = scale(3000);
+    supersonic_jumps.controls = ControlSource::SupersonicJumps;
+    supersonic_jumps.seed = 560;
+    supersonic_jumps.actions = (0..10)
+        .map(|k| (scale(300) * k + 1, Action::CarsAtMaxSpeed))
+        .collect();
+    out.push(supersonic_jumps);
+
     let mut mesh_first_seeds = base(
         "soccar_2v2_mesh_first_seeds".into(),
         GameMode::Soccar,
@@ -573,6 +587,42 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         })
         .collect();
     out.push(mesh_first_seeds);
+
+    let mut manifold_order_edits = base(
+        "soccar_2v2_manifold_order_edits".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    manifold_order_edits.arenas = 16;
+    manifold_order_edits.ticks = scale(6000);
+    manifold_order_edits.seed = 561;
+    manifold_order_edits.actions = (0..12)
+        .flat_map(|k| {
+            let start = scale(500) * k + 1;
+            let edits = match k % 3 {
+                0 => vec![(
+                    start + scale(30),
+                    Action::EditManifoldCache(ManifoldCacheEdit::ResupplyStored),
+                )],
+                1 => vec![(
+                    start + scale(30),
+                    Action::EditManifoldCache(ManifoldCacheEdit::KeepDynamicPairs),
+                )],
+                _ => vec![
+                    (
+                        start + scale(30),
+                        Action::ReverseManifolds(ManifoldReversal::CarSoccarMesh),
+                    ),
+                    (
+                        start + scale(60),
+                        Action::EditManifoldCache(ManifoldCacheEdit::Clear),
+                    ),
+                ],
+            };
+            std::iter::once((start, Action::CarsIntoGoalBacks)).chain(edits)
+        })
+        .collect();
+    out.push(manifold_order_edits);
 
     let mut ball_into_floor = base(
         "soccar_ball_into_floor".into(),
