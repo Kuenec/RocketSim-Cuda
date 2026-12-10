@@ -243,9 +243,33 @@ RS_HDI void solver_setup(World &w, SolverScratch &sc, float time_step) {
   }
 }
 
+RS_HDI bool solver_has_car_car_row(const SolverScratch &sc) {
+  for (int i = 0; i < sc.num_contacts; ++i) {
+    if (sc.contacts[i].is_car_car) {
+      return true;
+    }
+  }
+  return false;
+}
+
 RS_HDI void solver_split_iterations(World &w, SolverScratch &sc) {
   bool skip = w.a->skip_separated_special_rows;
   int row_count = sc.num_contacts;
+  if (!skip && solver_has_car_car_row(sc)) {
+    for (int it = 0; it < k_solver_iterations; ++it) {
+      bool changed = false;
+      for (int i = 0; i < row_count; ++i) {
+        SolverConstraint &c = sc.contacts[i];
+        float residual = c.resolve_split_two(sc.bodies[c.solver_body_id_a],
+                                             sc.bodies[c.solver_body_id_b]);
+        changed |= residual != 0.0f;
+      }
+      if (!changed) {
+        break;
+      }
+    }
+    return;
+  }
   for (int i = 0; i < row_count; ++i) {
     sc.split_should_run[i] = true;
   }
@@ -467,6 +491,23 @@ RS_HD void hoare_sort(uint16_t *indices, const int32_t *keys, int lo, int hi) {
   }
 }
 
+RS_HDI int32_t world_mesh_contact_car(const World &w,
+                                      const PersistentManifold &m) {
+  const RigidBody &b0 = w.body(m.body0_idx);
+  const RigidBody &b1 = w.body(m.body1_idx);
+  if (b0.shape.kind == ShapeKind::Compound &&
+      b1.shape.kind == ShapeKind::TriangleMesh &&
+      (b1.collision_flags & k_flag_identity_transform)) {
+    return static_cast<int32_t>(m.body0_idx);
+  }
+  if (b0.shape.kind == ShapeKind::TriangleMesh &&
+      b1.shape.kind == ShapeKind::Compound &&
+      (b0.collision_flags & k_flag_identity_transform)) {
+    return static_cast<int32_t>(m.body1_idx);
+  }
+  return -1;
+}
+
 RS_HDI void island_sort_manifolds(World &w) {
   ArenaPhysics &a = *w.a;
   uint32_t ns = w.num_static();
@@ -543,6 +584,27 @@ RS_HDI void island_sort_manifolds(World &w) {
     a.active[j] = v;
   }
   hoare_sort(a.active, keys, 0, static_cast<int>(a.num_active) - 1);
+  uint32_t start = 0;
+  while (start < a.num_active) {
+    int32_t car = world_mesh_contact_car(w, a.manifolds[a.active[start]]);
+    uint32_t end = start + 1;
+    if (car >= 0) {
+      while (end < a.num_active &&
+             world_mesh_contact_car(w, a.manifolds[a.active[end]]) == car) {
+        ++end;
+      }
+      for (uint32_t i = start + 1; i < end; ++i) {
+        uint16_t v = a.active[i];
+        uint32_t j = i;
+        while (j > start && a.active[j - 1] > v) {
+          a.active[j] = a.active[j - 1];
+          --j;
+        }
+        a.active[j] = v;
+      }
+    }
+    start = end;
+  }
 }
 
 RS_HD void dynamics_predict_body(ArenaPhysics &a, uint32_t i, float time_step) {

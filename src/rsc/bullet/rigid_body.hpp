@@ -377,7 +377,7 @@ struct RigidBody {
   RS_HD float compute_impulse_denominator(Vec3A pos, Vec3A normal) const {
     Vec3A r0 = pos - world_trans.translation;
     Vec3A c0 = r0.cross(normal);
-    Vec3A vec = inv_inertia_tensor_world.transpose_mul_vec3a(c0).cross(r0);
+    Vec3A vec = (inv_inertia_tensor_world * c0).cross(r0);
     return inv_mass + normal.dot(vec);
   }
 

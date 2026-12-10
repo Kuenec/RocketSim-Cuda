@@ -136,6 +136,7 @@ struct SolverConstraint {
   int32_t solver_body_id_a;
   int32_t solver_body_id_b;
   bool is_split_only;
+  bool is_car_car;
 
   RS_HD void reset(int a, int b) {
     rel_pos1_cross_normal = Vec3A::zero();
@@ -156,6 +157,7 @@ struct SolverConstraint {
     solver_body_id_a = a;
     solver_body_id_b = b;
     is_split_only = false;
+    is_car_car = false;
   }
 
   RS_HD void setup_split(const RigidBody *rb0, const RigidBody *rb1,
@@ -213,7 +215,8 @@ struct SolverConstraint {
   RS_HD void setup_contact(SolverBody &sa, SolverBody &sb, const RigidBody *rb0,
                            const RigidBody *rb1, Vec3A rel_pos1, Vec3A rel_pos2,
                            const ManifoldPoint &cp, float time_step) {
-    float inv_time_step = 1.0f / time_step;
+    is_car_car = rb0 && rb0->user_idx == UserInfoType::Car && rb1 &&
+                 rb1->user_idx == UserInfoType::Car;
     applied_impulse = cp.applied_impulse * k_warmstarting_factor;
     float denom0 = 0.0f;
     Vec3A vel0 = Vec3A::zero();
@@ -257,7 +260,7 @@ struct SolverConstraint {
     float restitution = max_f32_c(cp.combined_restitution * -rel_vel_a, 0.0f);
     float penetration = cp.distance_1;
     float positional_error =
-        penetration > 0.0f ? 0.0f : -penetration * k_erp2 * inv_time_step;
+        penetration > 0.0f ? 0.0f : (-penetration * k_erp2) / time_step;
     float rel_vel = vel_1_dot_n + vel_2_dot_n;
     float vel_error = restitution - rel_vel;
     float penetration_impulse = positional_error * jac_diag_ab_inv;
