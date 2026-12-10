@@ -96,6 +96,7 @@ pub enum Action {
     KickoffUnseeded,
     RandomBall,
     BallIntoFloor,
+    BallIntoWalls,
     RandomCars,
     TransplantCars,
     CloneArena,
@@ -641,6 +642,37 @@ fn ball_into_floor(rng: &mut SplitMix) -> PhysState {
     }
 }
 
+fn ball_into_walls(rng: &mut SplitMix) -> PhysState {
+    let sx = if rng.below(2) == 0 { 1.0 } else { -1.0 };
+    let sy = if rng.below(2) == 0 { 1.0 } else { -1.0 };
+    let (pos_x, pos_y, vel_x, vel_y) = match rng.below(3) {
+        0 => (
+            sx * rng.range(3000.0, 3600.0),
+            rng.range(-3500.0, 3500.0),
+            sx * rng.range(1500.0, 4000.0),
+            rng.range(-800.0, 800.0),
+        ),
+        1 => (
+            rng.range(-2500.0, 2500.0),
+            sy * rng.range(4200.0, 4700.0),
+            rng.range(-800.0, 800.0),
+            sy * rng.range(1500.0, 4000.0),
+        ),
+        _ => (
+            sx * rng.range(2800.0, 3400.0),
+            sy * rng.range(3800.0, 4400.0),
+            sx * rng.range(1200.0, 3000.0),
+            sy * rng.range(1200.0, 3000.0),
+        ),
+    };
+    PhysState {
+        pos: Vec3A::new(pos_x, pos_y, rng.range(93.0, 140.0)),
+        rot_mat: random_rot(rng),
+        vel: Vec3A::new(vel_x, vel_y, -rng.range(0.0, 1500.0)),
+        ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
+    }
+}
+
 struct ControlState {
     current: CarControls,
     hold: u32,
@@ -1174,11 +1206,12 @@ fn apply_action(
                 ours.reset_kickoff(i as u32, None)?;
             }
         }
-        Action::RandomBall | Action::BallIntoFloor => {
+        Action::RandomBall | Action::BallIntoFloor | Action::BallIntoWalls => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 let mut ball = BallState::DEFAULT;
                 ball.phys = match action {
                     Action::BallIntoFloor => ball_into_floor(rng),
+                    Action::BallIntoWalls => ball_into_walls(rng),
                     _ => random_phys(rng, mode),
                 };
                 arena.set_ball_state(ball);
