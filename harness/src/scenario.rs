@@ -95,6 +95,7 @@ pub enum Action {
     KickoffSeeded,
     KickoffUnseeded,
     RandomBall,
+    BallIntoFloor,
     RandomCars,
     TransplantCars,
     CloneArena,
@@ -619,6 +620,23 @@ fn random_phys(rng: &mut SplitMix, mode: GameMode) -> PhysState {
         pos: random_vec(rng, Vec3A::new(-half.x, -half.y, 120.0), half),
         rot_mat: random_rot(rng),
         vel: random_vec(rng, Vec3A::splat(-2000.0), Vec3A::splat(2000.0)),
+        ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
+    }
+}
+
+fn ball_into_floor(rng: &mut SplitMix) -> PhysState {
+    PhysState {
+        pos: Vec3A::new(
+            rng.range(-3500.0, 3500.0),
+            rng.range(-4500.0, 4500.0),
+            rng.range(95.0, 160.0),
+        ),
+        rot_mat: random_rot(rng),
+        vel: Vec3A::new(
+            rng.range(-1500.0, 1500.0),
+            rng.range(-1500.0, 1500.0),
+            -rng.range(3000.0, 5500.0),
+        ),
         ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
     }
 }
@@ -1156,10 +1174,13 @@ fn apply_action(
                 ours.reset_kickoff(i as u32, None)?;
             }
         }
-        Action::RandomBall => {
+        Action::RandomBall | Action::BallIntoFloor => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 let mut ball = BallState::DEFAULT;
-                ball.phys = random_phys(rng, mode);
+                ball.phys = match action {
+                    Action::BallIntoFloor => ball_into_floor(rng),
+                    _ => random_phys(rng, mode),
+                };
                 arena.set_ball_state(ball);
                 let mut ours_ball = ours.snapshot(i as u32)?.ball;
                 ours_ball.phys = to_ffi_phys(&ball.phys);
