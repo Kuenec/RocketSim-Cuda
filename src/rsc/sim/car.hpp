@@ -1004,7 +1004,9 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
   if (s.is_demoed) {
     s.demo_respawn_timer = max_f32_c(s.demo_respawn_timer - tick_time, 0.0f);
     if (s.demo_respawn_timer == 0.0f) {
+      CarControls controls = s.controls;
       car_respawn(car, rb, rng, mode, mut.car_spawn_boost_amount);
+      s.controls = controls;
     } else {
       rb.set_activation_state(ActivationState::DisableSimulation);
       rb.collision_flags |= k_flag_no_contact_response;

@@ -336,6 +336,8 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         s.actions = (0..10)
             .map(|k| (scale(300) * k + 5, Action::CarsCollide))
             .collect();
+        s.actions
+            .push((1, Action::Mutators(MutatorChange::RespawnDelay)));
         out.push(s);
     }
 

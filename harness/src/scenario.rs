@@ -85,6 +85,7 @@ pub enum MutatorChange {
     CarMass,
     BallGeometry,
     BoostAndPads,
+    RespawnDelay,
     Mixed,
 }
 
@@ -1213,6 +1214,7 @@ fn apply_action(
                         m.boost_used_per_second = rng.range(10.0, 60.0);
                         m.boost_accel_air = rng.range(500.0, 1500.0);
                     }
+                    MutatorChange::RespawnDelay => m.respawn_delay = rng.range(0.02, 0.25),
                     MutatorChange::Mixed => {
                         m.jump_accel = rng.range(1000.0, 2000.0);
                         m.bump_force_scale = rng.range(0.5, 3.0);
