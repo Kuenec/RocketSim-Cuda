@@ -639,6 +639,7 @@ unsafe extern "C" {
     ) -> i32;
     fn rsc_batch_refresh_collision_bounds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
+    fn rsc_batch_preserve_checkpoint_contact_order(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
     fn rsc_batch_sleep_ball(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_wake_ball(batch: *mut RscBatch, arena: u32) -> i32;
@@ -1489,6 +1490,13 @@ impl Batch {
         check(
             unsafe { rsc_batch_clear_persistent_manifolds(self.0, arena) },
             "rsc_batch_clear_persistent_manifolds",
+        )
+    }
+
+    pub fn preserve_checkpoint_contact_order(&mut self, arena: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_preserve_checkpoint_contact_order(self.0, arena) },
+            "rsc_batch_preserve_checkpoint_contact_order",
         )
     }
 

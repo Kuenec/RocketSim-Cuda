@@ -455,7 +455,8 @@ enum class ArenaOpKind : uint8_t {
   RestoreCarUpdateOrder,
   RestoreRetainedPairOrder,
   RefreshCollisionBounds,
-  RestoreBroadphaseBounds
+  RestoreBroadphaseBounds,
+  PreserveCheckpointContactOrder
 };
 
 struct ArenaOp {
@@ -642,6 +643,9 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     break;
   case ArenaOpKind::RestoreBroadphaseBounds:
     arena_restore_broadphase_bounds(st, a, op.dyn_bounds);
+    break;
+  case ArenaOpKind::PreserveCheckpointContactOrder:
+    a.phys.supplied_manifold_order = true;
     break;
   }
 }

@@ -1523,6 +1523,12 @@ void ArenaBatch::clear_persistent_manifolds(uint32_t arena) {
   impl_->apply(arena, op);
 }
 
+void ArenaBatch::preserve_checkpoint_contact_order(uint32_t arena) {
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::PreserveCheckpointContactOrder;
+  impl_->apply(arena, op);
+}
+
 void ArenaBatch::set_ball_state(uint32_t arena, const BallState &state) {
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::SetBall;

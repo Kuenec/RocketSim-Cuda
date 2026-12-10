@@ -580,6 +580,7 @@ public:
                                  std::span<const BroadphaseBounds> bounds);
   void refresh_collision_bounds(uint32_t arena);
   void clear_persistent_manifolds(uint32_t arena);
+  void preserve_checkpoint_contact_order(uint32_t arena);
   void set_ball_state(uint32_t arena, const BallState &state);
   void sleep_ball(uint32_t arena);
   void wake_ball(uint32_t arena);

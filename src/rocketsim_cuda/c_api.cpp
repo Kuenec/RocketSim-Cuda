@@ -482,6 +482,12 @@ int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena) {
   return guarded([&] { batch->batch->clear_persistent_manifolds(arena); });
 }
 
+int rsc_batch_preserve_checkpoint_contact_order(RscBatch *batch,
+                                                uint32_t arena) {
+  return guarded(
+      [&] { batch->batch->preserve_checkpoint_contact_order(arena); });
+}
+
 int rsc_batch_set_ball_state(RscBatch *batch, uint32_t arena,
                              const BallState *state) {
   return guarded([&] { batch->batch->set_ball_state(arena, *state); });

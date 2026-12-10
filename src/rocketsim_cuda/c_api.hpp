@@ -151,6 +151,8 @@ int rsc_batch_restore_broadphase_bounds(
     bool *restored);
 int rsc_batch_refresh_collision_bounds(RscBatch *batch, uint32_t arena);
 int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena);
+int rsc_batch_preserve_checkpoint_contact_order(RscBatch *batch,
+                                                uint32_t arena);
 int rsc_batch_set_ball_state(RscBatch *batch, uint32_t arena,
                              const rocketsim_cuda::BallState *state);
 int rsc_batch_sleep_ball(RscBatch *batch, uint32_t arena);

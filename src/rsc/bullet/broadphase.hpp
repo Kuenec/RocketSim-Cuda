@@ -140,15 +140,11 @@ RS_HD void pair_cache_remove(World &w, uint16_t handle_a, uint16_t handle_b) {
                               w.proxy(removed.proxy1).client_obj_idx);
 }
 
-RS_HD void pair_cache_remove_stable(World &w, uint32_t index) {
-  ArenaPhysics &a = *w.a;
-  BroadphasePair removed = a.pairs[index];
+RS_HD void pair_cache_remove_provisional(ArenaPhysics &a, uint32_t index) {
   for (uint32_t i = index + 1; i < a.num_pairs; ++i) {
     a.pairs[i - 1] = a.pairs[i];
   }
   a.num_pairs -= 1;
-  dispatcher_release_manifold(w, w.proxy(removed.proxy0).client_obj_idx,
-                              w.proxy(removed.proxy1).client_obj_idx);
 }
 
 RS_HD bool plane_bounds_overlap(const PlaneBounds &plane, const uint16_t *min,
@@ -182,16 +178,16 @@ RS_HD void sweep_reconcile_plane_pairs(World &w) {
       }
     }
   }
-  uint8_t seeded[k_max_dyn_bodies] = {};
+  uint8_t retained[k_max_dyn_bodies] = {};
   for (uint32_t m = 0; m < a.num_manifolds; ++m) {
     uint32_t body0 = manifold_key_body0(a.manifold_keys[m]);
     uint32_t body1 = manifold_key_body1(a.manifold_keys[m]);
     for (uint32_t p = 0; p < s.num_planes; ++p) {
       uint32_t plane_body = w.proxy(s.planes[p].handle).client_obj_idx;
       if (body0 == plane_body && body1 >= s.num_static_bodies) {
-        seeded[body1 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
+        retained[body1 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
       } else if (body1 == plane_body && body0 >= s.num_static_bodies) {
-        seeded[body0 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
+        retained[body0 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
       }
     }
   }
@@ -209,14 +205,17 @@ RS_HD void sweep_reconcile_plane_pairs(World &w) {
       const PlaneBounds &plane = s.planes[p];
       bool overlap = plane_bounds_overlap(plane, min, max);
       bool has_pair = (held >> p) & 1u;
+      bool has_manifold = ((retained[i] >> p) & 1u) != 0;
       if (overlap) {
         if (!has_pair) {
           pair_cache_add(w, handle, plane.handle);
         }
+      } else if (has_pair && has_manifold) {
+        pair_cache_remove(w, handle, plane.handle);
       } else if (has_pair) {
-        pair_cache_remove_stable(
-            w, static_cast<uint32_t>(find_pair(a, plane.handle, handle)));
-      } else if (((seeded[i] >> p) & 1u) != 0) {
+        pair_cache_remove_provisional(
+            a, static_cast<uint32_t>(find_pair(a, plane.handle, handle)));
+      } else if (has_manifold) {
         dispatcher_release_manifold(w, a.dyn_bodies[i].world_array_idx,
                                     w.proxy(plane.handle).client_obj_idx);
       }
