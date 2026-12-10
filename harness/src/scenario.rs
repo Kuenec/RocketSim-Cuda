@@ -93,6 +93,12 @@ pub enum MutatorChange {
 }
 
 #[derive(Clone, Copy)]
+pub enum ManifoldReversal {
+    CarCar,
+    CarSoccarMesh,
+}
+
+#[derive(Clone, Copy)]
 pub enum CarStatePath {
     Core,
     Full,
@@ -144,7 +150,7 @@ pub enum Action {
     CarsOnRoof,
     CarOnCarInertiaImport,
     CarSlidesOnRoof,
-    ReverseCarManifolds,
+    ReverseManifolds(ManifoldReversal),
     JumpFlags(CarStatePath),
     ReseedCars,
     PadApproach,
@@ -1231,13 +1237,28 @@ fn lift_ball_and_reseed(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Res
     set_manifolds_both("manifolds after a lift", arena, ours, i, &manifolds)
 }
 
-fn reverse_car_manifolds(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Result<(), String> {
+const SOCCAR_PLANE_BODIES: usize = 6;
+
+fn reverse_manifolds(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    reversal: ManifoldReversal,
+) -> Result<(), String> {
     let car_bodies: Vec<BodyId> = (0..arena.num_cars())
         .filter_map(|c| arena.car_body_id(c))
         .collect();
+    let num_meshes = arena.ball_body_id().index() - SOCCAR_PLANE_BODIES;
+    let is_mesh = |body: BodyId| body.index() < num_meshes;
     let mut manifolds: Vec<ContactManifold> = arena.contact_manifolds().collect();
     for m in &mut manifolds {
-        if !car_bodies.contains(&m.body0) || !car_bodies.contains(&m.body1) {
+        let car0 = car_bodies.contains(&m.body0);
+        let car1 = car_bodies.contains(&m.body1);
+        let reversed = match reversal {
+            ManifoldReversal::CarCar => car0 && car1,
+            ManifoldReversal::CarSoccarMesh => car0 && is_mesh(m.body1),
+        };
+        if !reversed {
             continue;
         }
         std::mem::swap(&mut m.body0, &mut m.body1);
@@ -1249,7 +1270,7 @@ fn reverse_car_manifolds(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Re
     }
     arena.clear_persistent_manifolds();
     ours.clear_persistent_manifolds(i)?;
-    set_manifolds_both("reversed car manifolds", arena, ours, i, &manifolds)
+    set_manifolds_both("reversed manifolds", arena, ours, i, &manifolds)
 }
 
 struct ControlState {
@@ -2172,9 +2193,9 @@ fn apply_action(
                 car_slides_on_roof(arena, ours, i, rng)?;
             }
         }
-        Action::ReverseCarManifolds => {
+        Action::ReverseManifolds(reversal) => {
             for (i, arena) in upstream.iter_mut().enumerate().filter(|(i, _)| i % 2 == 1) {
-                reverse_car_manifolds(arena, ours, i as u32)?;
+                reverse_manifolds(arena, ours, i as u32, reversal)?;
             }
         }
         Action::CarOnCarInertiaImport => {

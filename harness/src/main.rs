@@ -13,7 +13,8 @@ use rocketsim::{BallRotationMode, CarControls, DemoMode, GameMode, Team};
 use rocketsim_test::rlpr::Recording;
 
 use scenario::{
-    Action, Backend, CarOrder, CarStatePath, ControlSource, MutatorChange, PadDueStep, Scenario,
+    Action, Backend, CarOrder, CarStatePath, ControlSource, ManifoldReversal, MutatorChange,
+    PadDueStep, Scenario,
 };
 
 enum Command {
@@ -552,6 +553,27 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(goal_backs);
 
+    let mut mesh_first_seeds = base(
+        "soccar_2v2_mesh_first_seeds".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    mesh_first_seeds.arenas = 16;
+    mesh_first_seeds.ticks = scale(4000);
+    mesh_first_seeds.seed = 559;
+    mesh_first_seeds.actions = (0..8)
+        .flat_map(|k| {
+            let start = scale(500) * k + 1;
+            let reverse = Action::ReverseManifolds(ManifoldReversal::CarSoccarMesh);
+            [
+                (start, Action::CarsIntoGoalBacks),
+                (start + scale(30), reverse),
+                (start + scale(150), reverse),
+            ]
+        })
+        .collect();
+    out.push(mesh_first_seeds);
+
     let mut ball_into_floor = base(
         "soccar_ball_into_floor".into(),
         GameMode::Soccar,
@@ -732,7 +754,10 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
             let start = scale(300) * k + 1;
             [
                 (start, Action::CarSlidesOnRoof),
-                (start + scale(80), Action::ReverseCarManifolds),
+                (
+                    start + scale(80),
+                    Action::ReverseManifolds(ManifoldReversal::CarCar),
+                ),
             ]
         })
         .collect();
