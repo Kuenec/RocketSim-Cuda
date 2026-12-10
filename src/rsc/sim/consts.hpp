@@ -162,8 +162,13 @@ inline constexpr float torque_z = 400.0f;
 inline constexpr float damping_x = 30.0f;
 inline constexpr float damping_y = 20.0f;
 inline constexpr float damping_z = 50.0f;
-inline constexpr float torque_apply_scale =
-    2.0f * k_pi / static_cast<float>(1 << 16) * 1000.0f;
+inline constexpr float rotator_to_rad =
+    2.0f * k_pi / static_cast<float>(1 << 16);
+inline constexpr float torque_unit_scale = 1000.0f;
+inline constexpr float torque_apply_scale = rotator_to_rad * torque_unit_scale;
+inline constexpr float damping_rad_x = damping_x * rotator_to_rad;
+inline constexpr float damping_rad_y = damping_y * rotator_to_rad;
+inline constexpr float damping_rad_z = damping_z * rotator_to_rad;
 }
 namespace three_wheel {
 inline constexpr float seed_scale = 100.0f;

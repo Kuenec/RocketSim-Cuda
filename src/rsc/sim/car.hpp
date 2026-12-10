@@ -658,17 +658,23 @@ RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
     Vec3A scaled = inputs * Vec3A{pitch_torque_scale, 1.0f, 1.0f};
     Vec3A torque_const{car::air_control::torque_x, car::air_control::torque_y,
                        car::air_control::torque_z};
-    Vec3A damping_const{car::air_control::damping_x,
-                        car::air_control::damping_y,
-                        car::air_control::damping_z};
     Vec3A torque = inputs != Vec3A::zero() ? dirs * (scaled * torque_const)
                                            : Vec3A::zero();
-    Vec3A retain = (Vec3A::one() - scaled.abs()).with_z(1.0f);
-    Vec3A damping = dirs * (dirs.transpose_mul_vec3a(s.phys.ang_vel) *
-                            damping_const * retain);
-    Vec3A rb_torque =
-        (torque - damping) * car::air_control::torque_apply_scale * tick_time;
-    rb.add_angular_impulse(rb_torque, false, true);
+    Vec3A ang_vel = s.phys.ang_vel;
+    float pitch_damp =
+        (1.0f - abs_f32(scaled.x)) *
+        (axes.right.dot(ang_vel) * car::air_control::damping_rad_x);
+    float yaw_damp = (1.0f - abs_f32(scaled.y)) *
+                     (axes.up.dot(ang_vel) * car::air_control::damping_rad_y);
+    float roll_damp =
+        axes.forward.dot(ang_vel) * car::air_control::damping_rad_z;
+    Vec3A damping = ((Vec3A::zero() - axes.right * pitch_damp) -
+                     axes.up * yaw_damp - axes.forward * roll_damp) *
+                    car::air_control::torque_unit_scale;
+    Vec3A angular_delta =
+        torque * car::air_control::torque_apply_scale * tick_time +
+        damping * tick_time;
+    rb.add_angular_impulse(angular_delta, false, true);
   }
   if (allow_air) {
     float throttle_scale = s.is_boosting ? 1.0f : quant_throttle;
