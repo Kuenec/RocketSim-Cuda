@@ -173,9 +173,6 @@ RS_HDI bool process_collision_inner(const World &w, const RigidBody &a,
     if (kb == ShapeKind::Sphere) {
       return sphere_obb(b, b.shape.sphere, a, a.shape.compound, callback, out);
     }
-    if (kb == ShapeKind::Compound) {
-      return obb_obb(a, a.shape.compound, b, b.shape.compound, callback, out);
-    }
     return false;
   case ShapeKind::ConvexHull:
     if (kb == ShapeKind::StaticPlane) {
@@ -223,7 +220,14 @@ RS_HD void empty_manifold_bodies(const World &w, uint32_t a_idx, uint32_t b_idx,
   body1 = swap ? a_idx : b_idx;
 }
 
-enum class PairPlan : uint8_t { Skip, Release, MeshConvex, Gate, Inner };
+enum class PairPlan : uint8_t {
+  Skip,
+  Release,
+  MeshConvex,
+  Gate,
+  CompoundPair,
+  Inner
+};
 
 struct PairSetup {
   PairPlan plan;
@@ -292,6 +296,10 @@ RS_HD PairSetup plan_pair(const World &w, const BroadphaseProxy &proxy0,
   }
   bool c0 = rb0.shape.kind == ShapeKind::Compound;
   bool c1 = rb1.shape.kind == ShapeKind::Compound;
+  if (c0 && c1) {
+    setup.plan = PairPlan::CompoundPair;
+    return setup;
+  }
   if (c0 && !c1) {
     setup.compound_side = 0;
   } else if (c1 && !c0) {
@@ -406,6 +414,31 @@ RS_HD void finish_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
   const PersistentManifold &m = w.a->manifolds[active_idx];
   callback.manifold_processed(m, w.body(m.body0_idx), w.body(m.body1_idx));
   push_active(w, active_idx);
+}
+
+template <typename Callback>
+RS_HD void compound_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
+                         Callback &callback) {
+  const RigidBody &rb0 = w.body(rb0_idx);
+  const RigidBody &rb1 = w.body(rb1_idx);
+  const CompoundShape &a = rb0.shape.compound;
+  const CompoundShape &b = rb1.shape.compound;
+  Affine3A child_a = rb0.world_trans * a.child_trans;
+  Affine3A child_b = rb1.world_trans * b.child_trans;
+  if (!a.child_shape.get_aabb(child_a).intersects(
+          b.child_shape.get_aabb(child_b))) {
+    dispatcher_release_manifold(w, rb0_idx, rb1_idx);
+    return;
+  }
+  PersistentManifold fresh;
+  bool has_fresh = false;
+  if (compound_child_bounds_overlap_in_a(rb0, a, rb1, b)) {
+    has_fresh = obb_obb_after_child_gate(rb0, a, rb1, b, child_a, child_b,
+                                         callback, fresh);
+  } else if (dispatcher_lookup(*w.a, rb0_idx, rb1_idx) < 0) {
+    return;
+  }
+  finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
 }
 
 RS_HD void gate_job_setup(const World &w, uint32_t pair_idx,
@@ -570,6 +603,9 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
     finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
     break;
   }
+  case PairPlan::CompoundPair:
+    compound_pair(w, rb0_idx, rb1_idx, callback);
+    break;
   case PairPlan::Inner: {
     PersistentManifold fresh;
     bool has_fresh = process_collision_inner(w, w.body(rb0_idx),

@@ -404,17 +404,26 @@ RS_HD void compute_contact_points(const Obb *obb1_in, const Mat3A *r1t_in,
 
 }
 
+RS_HD bool compound_child_bounds_overlap_in_a(const RigidBody &body_a,
+                                              const CompoundShape &shape_a,
+                                              const RigidBody &body_b,
+                                              const CompoundShape &shape_b) {
+  const Affine3A &a = body_a.world_trans;
+  const Affine3A &b = body_b.world_trans;
+  Mat3A inverse_basis = a.matrix3.transpose();
+  Affine3A b_in_a{inverse_basis * b.matrix3,
+                  (inverse_basis * b.translation) +
+                      (inverse_basis * -a.translation)};
+  return shape_a.local_aabb.intersects(
+      shape_b.local_aabb.transform(b_in_a, 0.0f));
+}
+
 template <typename Callback>
-RS_HDN bool obb_obb(const RigidBody &a_obj, const CompoundShape &a_shape,
-                   const RigidBody &b_obj, const CompoundShape &b_shape,
-                   Callback &callback, PersistentManifold &out) {
-  Aabb aabb0 = a_shape.get_aabb(a_obj.world_trans);
-  Aabb aabb1 = b_shape.get_aabb(b_obj.world_trans);
-  if (!aabb0.intersects(aabb1)) {
-    return false;
-  }
-  Affine3A ta = a_obj.world_trans * a_shape.child_trans;
-  Affine3A tb = b_obj.world_trans * b_shape.child_trans;
+RS_HDN bool
+obb_obb_after_child_gate(const RigidBody &a_obj, const CompoundShape &a_shape,
+                         const RigidBody &b_obj, const CompoundShape &b_shape,
+                         const Affine3A &ta, const Affine3A &tb,
+                         Callback &callback, PersistentManifold &out) {
   Mat3A axis_a = ta.matrix3;
   Mat3A axis_b = tb.matrix3;
   Mat3A axis_a_inv = axis_a.transpose();
