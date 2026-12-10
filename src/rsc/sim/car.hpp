@@ -426,15 +426,23 @@ struct CarInfo {
   CarBodyConfig config;
 };
 
+struct WorldWheelNormals {
+  bool has_normal[k_num_wheels];
+  Vec3A normal[k_num_wheels];
+};
+
 struct Car {
   CarInfo info;
   VehicleRL vehicle;
   uint32_t rigid_body_idx;
   Vec3A vel_impulse_cache;
   CarState state;
+  Vec3A seeded_world_wheel_sum;
   bool sticky_gate_prev;
   bool refresh_sticky_on_step;
   bool flip_clock_started;
+  bool has_seeded_world_wheels;
+  uint8_t seeded_world_wheel_count;
 };
 
 RS_HD void car_suspension_strengths(float inv_mass, float front_x_bt,
@@ -474,6 +482,7 @@ RS_HD void car_sync_state_to_body(Car &car, RigidBody &rb) {
 
 RS_HD void car_set_state(Car &car, RigidBody &rb, const CarState &state) {
   car.state = state;
+  car.has_seeded_world_wheels = false;
   CarCache &cache = car.state.cache;
   cache.jump_inactive =
       state.is_jumping || state.has_jumped
@@ -488,6 +497,7 @@ RS_HD void car_set_state(Car &car, RigidBody &rb, const CarState &state) {
 
 RS_HD void car_reset_transient_contacts(Car &car) {
   car.vehicle.reset_transient_contacts();
+  car.has_seeded_world_wheels = false;
   car.refresh_sticky_on_step = false;
   car.sticky_gate_prev = false;
   car.state.cache.world_wheels_prev = 0;
@@ -504,6 +514,23 @@ RS_HD void car_reset_transient_contacts(Car &car) {
 RS_HD void car_demolish(Car &car, float respawn_delay) {
   car.state.is_demoed = true;
   car.state.demo_respawn_timer = respawn_delay + consts::tick_time;
+  car.has_seeded_world_wheels = false;
+}
+
+RS_HD void car_seed_world_wheel_normals(Car &car,
+                                        const WorldWheelNormals &normals) {
+  Vec3A sum = Vec3A::zero();
+  uint8_t count = 0;
+  for (int i = 0; i < k_num_wheels; ++i) {
+    if (normals.has_normal[i]) {
+      sum += normals.normal[i];
+      count += 1;
+    }
+  }
+  car.has_seeded_world_wheels = true;
+  car.seeded_world_wheel_sum = sum;
+  car.seeded_world_wheel_count = count;
+  car.refresh_sticky_on_step = false;
 }
 
 RS_HD float car_demo_respawn_height_uu(const CarBodyConfig &config) {
@@ -610,6 +637,8 @@ RS_HD void car_refresh_sticky_gate(Car &car, const World &w,
       w, w.body(car.rigid_body_idx), consts::tick_time, car_inertia_bases);
   car.state.cache.world_wheels_prev =
       static_cast<uint8_t>(car.vehicle.num_world_contacts());
+  car.refresh_sticky_on_step = false;
+  car.has_seeded_world_wheels = false;
 }
 
 RS_HD void car_refresh_contacts(Car &car, const World &w,
@@ -623,6 +652,7 @@ RS_HD void car_refresh_contacts(Car &car, const World &w,
   car_update_contact_state(car, w);
   car.state.cache.has_world_contact_normal = false;
   car.state.cache.world_contact_normal = Vec3A::zero();
+  car.has_seeded_world_wheels = false;
 }
 
 RS_HD void car_refresh_contact_state(Car &car, const World &w) {
@@ -742,8 +772,24 @@ RS_HD void car_update_wheel_controls(Car &car, float forward_speed_uu,
   car.vehicle.wheels[1].steer_angle = steer_angle;
 }
 
-RS_HD bool car_prior_sticky_up(const Car &car, const RigidBody &rb,
-                               Vec3A &upwards_dir) {
+RS_HD bool car_prior_sticky_up(Car &car, const RigidBody &rb,
+                               bool refresh_sticky, Vec3A &upwards_dir) {
+  if (car.has_seeded_world_wheels) {
+    car.has_seeded_world_wheels = false;
+    uint8_t count = car.seeded_world_wheel_count;
+    car.state.cache.world_wheels_prev = count;
+    car.sticky_gate_prev = count != 0;
+    if (count == 0) {
+      return false;
+    }
+    if (!car.seeded_world_wheel_sum.try_normalize(upwards_dir)) {
+      upwards_dir = rb.get_up_vector();
+    }
+    return true;
+  }
+  if (refresh_sticky) {
+    return false;
+  }
   if (car.sticky_gate_prev) {
     upwards_dir = car.vehicle.get_upwards_dir_from_wheel_contacts(rb);
     return true;
@@ -1516,7 +1562,7 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
   bool refresh_sticky = car.refresh_sticky_on_step;
   car.refresh_sticky_on_step = false;
   Vec3A prior_up = Vec3A::zero();
-  bool has_prior_up = !refresh_sticky && car_prior_sticky_up(car, rb, prior_up);
+  bool has_prior_up = car_prior_sticky_up(car, rb, refresh_sticky, prior_up);
   Vec3A prior_sticky =
       has_prior_up ? car_sticky_force(car, prior_up, wheel_forward_speed_uu,
                                       quant_throttle, mut)

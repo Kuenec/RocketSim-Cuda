@@ -1303,6 +1303,23 @@ void ArenaBatch::seed_car_previous_extra_hit(uint32_t arena, uint32_t car) {
   impl_->apply_car_op(arena, car, rsc::ArenaOpKind::SeedCarPreviousExtraHit);
 }
 
+void ArenaBatch::seed_car_world_wheel_normals(
+    uint32_t arena, uint32_t car, const WorldWheelNormals &normals) {
+  impl_->check_car(car);
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::SeedCarWorldWheelNormals;
+  op.index = car;
+  for (int i = 0; i < rsc::k_num_wheels; ++i) {
+    rsc::Vec3A normal = to_internal(normals.normal[i]);
+    if (normals.has_normal[i] && !normal.is_finite()) {
+      throw std::invalid_argument("world wheel normal must be finite");
+    }
+    op.wheel_normals.has_normal[i] = normals.has_normal[i];
+    op.wheel_normals.normal[i] = normal;
+  }
+  impl_->apply(arena, op);
+}
+
 void ArenaBatch::clear_persistent_manifolds(uint32_t arena) {
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::ClearManifolds;

@@ -144,6 +144,11 @@ struct CarState {
   CarCache cache;
 };
 
+struct WorldWheelNormals {
+  bool has_normal[4];
+  Vec3 normal[4];
+};
+
 struct CarCore {
   PhysState phys;
   CarControls controls;
@@ -549,6 +554,8 @@ public:
   void respawn_car(uint32_t arena, uint32_t car);
   void demolish_car(uint32_t arena, uint32_t car);
   void seed_car_previous_extra_hit(uint32_t arena, uint32_t car);
+  void seed_car_world_wheel_normals(uint32_t arena, uint32_t car,
+                                    const WorldWheelNormals &normals);
   void clear_persistent_manifolds(uint32_t arena);
   void set_ball_state(uint32_t arena, const BallState &state);
   void sleep_ball(uint32_t arena);

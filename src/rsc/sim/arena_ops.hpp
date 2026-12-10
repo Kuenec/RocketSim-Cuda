@@ -88,6 +88,12 @@ RS_HD void arena_demolish_car(Arena &a, uint32_t car_idx) {
   car_demolish(a.cars[car_idx], a.mutators.respawn_delay);
 }
 
+RS_HD void
+arena_seed_car_world_wheel_normals(Arena &a, uint32_t car_idx,
+                                   const WorldWheelNormals &normals) {
+  car_seed_world_wheel_normals(a.cars[car_idx], normals);
+}
+
 RS_HD void arena_seed_car_previous_extra_hit(Arena &a, uint32_t car_idx) {
   CarState &state = a.cars[car_idx].state;
   state.has_last_extra_hit_tick = true;
@@ -382,7 +388,8 @@ enum class ArenaOpKind : uint8_t {
   RefreshCarContactState,
   RespawnCar,
   DemolishCar,
-  SeedCarPreviousExtraHit
+  SeedCarPreviousExtraHit,
+  SeedCarWorldWheelNormals
 };
 
 struct ArenaOp {
@@ -398,6 +405,7 @@ struct ArenaOp {
     CarControls controls;
     BodyStateOp body_state;
     PersistentManifold manifold;
+    WorldWheelNormals wheel_normals;
   };
 };
 
@@ -543,6 +551,9 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     break;
   case ArenaOpKind::SeedCarPreviousExtraHit:
     arena_seed_car_previous_extra_hit(a, op.index);
+    break;
+  case ArenaOpKind::SeedCarWorldWheelNormals:
+    arena_seed_car_world_wheel_normals(a, op.index, op.wheel_normals);
     break;
   }
 }

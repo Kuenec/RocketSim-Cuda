@@ -150,7 +150,8 @@ int rsc_abi_sizes(uint32_t *out, uint32_t count) {
                               sizeof(BodyState),
                               sizeof(ContactPoint),
                               sizeof(ContactManifold),
-                              sizeof(StateErrorInfo)};
+                              sizeof(StateErrorInfo),
+                              sizeof(WorldWheelNormals)};
     if (count != sizeof(sizes) / sizeof(sizes[0])) {
       throw std::invalid_argument("ABI size table length mismatch");
     }
@@ -415,6 +416,14 @@ int rsc_batch_seed_car_previous_extra_hit(RscBatch *batch, uint32_t arena,
                                           uint32_t car) {
   return guarded(
       [&] { batch->batch->seed_car_previous_extra_hit(arena, car); });
+}
+
+int rsc_batch_seed_car_world_wheel_normals(
+    RscBatch *batch, uint32_t arena, uint32_t car,
+    const rocketsim_cuda::WorldWheelNormals *normals) {
+  return guarded([&] {
+    batch->batch->seed_car_world_wheel_normals(arena, car, *normals);
+  });
 }
 
 int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena) {

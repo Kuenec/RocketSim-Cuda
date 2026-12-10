@@ -133,6 +133,13 @@ pub struct RaycastHitInfo {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]
+pub struct WorldWheelNormals {
+    pub has_normal: [bool; 4],
+    pub normal: [Vec3; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
 pub struct CarCache {
     pub is_on_ground: bool,
     pub has_wheel_contact: [bool; 4],
@@ -710,8 +717,9 @@ pub fn check_abi() -> Result<(), String> {
         size_of::<ContactPoint>(),
         size_of::<ContactManifold>(),
         size_of::<StateErrorInfo>(),
+        size_of::<WorldWheelNormals>(),
     ];
-    let mut actual = [0u32; 27];
+    let mut actual = [0u32; 28];
     check(
         unsafe { rsc_abi_sizes(actual.as_mut_ptr(), actual.len() as u32) },
         "rsc_abi_sizes",
