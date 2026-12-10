@@ -43,6 +43,49 @@ RS_HD int32_t dodge_yaw_units(float y, float x) {
   return sat_f32_to_i32(round_ties_even(units));
 }
 
+RS_HD Quat quat_from_yaw_rotator(const StaticWorldData &st, int32_t yaw) {
+  float sy = rotator_sin(st, yaw);
+  float cy = rotator_sin(st, yaw + k_rotator_quarter_turn);
+  float cp = rotator_sin(st, k_rotator_quarter_turn);
+  const float m[3][3] = {{cy * cp, cp * sy, 0.0f},
+                         {-(cp * sy), cy * cp, -0.0f},
+                         {-0.0f, 0.0f, cp * cp}};
+  float tr = (m[1][1] + m[0][0]) + m[2][2];
+  if (tr > 0.0f) {
+    float inv_s = 1.0f / sqrt_f32(tr + 1.0f);
+    float s = inv_s * 0.5f;
+    return Quat::from_xyzw((m[1][2] - m[2][1]) * s, (m[2][0] - m[0][2]) * s,
+                           (m[0][1] - m[1][0]) * s, 0.5f / inv_s);
+  }
+  int i = m[0][0] < m[1][1] ? 1 : 0;
+  if (m[i][i] <= m[2][2] && m[2][2] != m[i][i]) {
+    i = 2;
+  }
+  int j = i == 2 ? 0 : i + 1;
+  int k = j == 2 ? 0 : j + 1;
+  float inv_s = 1.0f / sqrt_f32(((m[i][i] - m[j][j]) - m[k][k]) + 1.0f);
+  float s = inv_s * 0.5f;
+  float v[3] = {0.0f, 0.0f, 0.0f};
+  v[i] = 0.5f / inv_s;
+  v[j] = (m[i][j] + m[j][i]) * s;
+  v[k] = (m[i][k] + m[k][i]) * s;
+  return Quat::from_xyzw(v[0], v[1], v[2], (m[j][k] - m[k][j]) * s);
+}
+
+RS_HD Mat3A spawn_basis(const StaticWorldData &st, float yaw, bool orange) {
+  constexpr float scale = 32768.0f / k_pi;
+  int32_t units = sat_f32_to_i32(yaw * scale + 0.5f);
+  Quat q = quat_from_yaw_rotator(st, units);
+  if (orange) {
+    Quat h = quat_from_yaw_rotator(st, 0x8000);
+    q = Quat::from_xyzw(((h.w * q.x + h.x * q.w) + h.y * q.z) - h.z * q.y,
+                        ((h.w * q.y + h.y * q.w) + h.z * q.x) - h.x * q.z,
+                        ((h.w * q.z + h.z * q.w) + h.x * q.y) - h.y * q.x,
+                        ((h.w * q.w - h.x * q.x) - h.y * q.y) - h.z * q.z);
+  }
+  return game_set_rotation_scalar_columns(q);
+}
+
 RS_HD Vec3A rotator_forward(const StaticWorldData &st, Vec3A forward) {
   int32_t yaw = rotator_units(forward.y, forward.x);
   float xy = static_cast<float>(sqrt_f64(
@@ -114,6 +157,10 @@ RS_HD Vec3A auto_flip_up(const StaticWorldData &st, Quat q) {
 }
 
 #else
+
+RS_HD Mat3A spawn_basis(const StaticWorldData &, float yaw, bool orange) {
+  return mat3a_from_euler_zyx(yaw + (orange ? k_pi : 0.0f), 0.0f, 0.0f);
+}
 
 RS_HD Vec3A rotator_forward(const StaticWorldData &, Vec3A forward) {
   return forward.normalize_or_zero();

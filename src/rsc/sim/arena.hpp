@@ -633,17 +633,22 @@ RS_HD void front_item_finish(Arena &a, World &w, uint32_t item, RigidBody &rb) {
     return;
   }
   Car &car = a.cars[item];
-  car.state.phys.rot_mat = rb.world_trans.matrix3;
-  car.state.phys.vel = rb.lin_vel * bt_to_uu;
-  car.state.phys.ang_vel = rb.ang_vel;
+  car_copy_tick_start_motion(car, rb);
   if (!car.state.is_auto_flipping) {
     reproject_car_velocities(rb);
   }
   car_apply_flip_zdamp_prepass(car, w);
 }
 
+RS_HD bool front_item_is_demoed_car(const Arena &a, uint32_t item) {
+  return item < a.num_cars && a.cars[item].state.is_demoed;
+}
+
 RS_HD void arena_tick_front_item(const ArenaStatic &st, Arena &a,
                                  StepScratch &sc, uint32_t item) {
+  if (front_item_is_demoed_car(a, item)) {
+    return;
+  }
   World w = arena_world(st, a);
   RigidBody &rb = front_item_quantize_motion(a, w, sc, item);
   quantize_body_own_rotation(rb);
@@ -657,6 +662,9 @@ RS_HD void arena_tick_front_items(const ArenaStatic &st, Arena &a,
   RigidBody *rotating[k_max_dyn_bodies];
   uint32_t num_rotating = 0;
   for (uint32_t item = 0; item <= a.num_cars; ++item) {
+    if (front_item_is_demoed_car(a, item)) {
+      continue;
+    }
     RigidBody &rb = front_item_quantize_motion(a, w, sc, item);
     bodies[item] = &rb;
     if (!(rb.collision_flags & k_flag_no_angular_motion)) {
@@ -665,6 +673,9 @@ RS_HD void arena_tick_front_items(const ArenaStatic &st, Arena &a,
   }
   quantize_body_rotations(rotating, num_rotating);
   for (uint32_t item = 0; item <= a.num_cars; ++item) {
+    if (front_item_is_demoed_car(a, item)) {
+      continue;
+    }
     front_item_finish(a, w, item, *bodies[item]);
   }
 }
@@ -679,7 +690,7 @@ RS_HD void arena_push_car_landed(Arena &a, uint32_t c) {
 }
 
 RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
-                                        const StepScratch &sc, bool precast) {
+                                        StepScratch &sc, bool precast) {
   World w = arena_world(st, a);
   for (uint32_t c = 0; c < a.num_cars; ++c) {
     bool was_on_ground = a.cars[c].state.cache.is_on_ground;

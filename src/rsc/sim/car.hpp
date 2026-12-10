@@ -455,22 +455,35 @@ RS_HD void car_demolish(Car &car, float respawn_delay) {
   car.state.demo_respawn_timer = respawn_delay + consts::tick_time;
 }
 
-RS_HD void car_respawn(Car &car, RigidBody &rb, Rng &rng, GameMode mode,
-                       float boost_amount) {
+RS_HD float car_demo_respawn_height_uu(const CarBodyConfig &config) {
+  if (config.has_respawn_height) {
+    return config.respawn_height_uu;
+  }
+  int preset = car_body_preset_index(config);
+  if (preset >= 0) {
+    return consts::car::spawn::body_respawn_height_uu(preset);
+  }
+  return consts::car::spawn::respawn_z;
+}
+
+RS_HD void car_respawn(Car &car, RigidBody &rb, const StaticWorldData &world,
+                       Rng &rng, GameMode mode, float boost_amount) {
   const CarSpawnPos *locs;
   int n = consts::car::spawn::respawn_locations(mode, locs);
   uint64_t idx = rng.usize_below(static_cast<uint64_t>(n));
   CarSpawnPos sp = locs[idx];
-  float yaw = sp.yaw_ang + (car.info.team == Team::Blue ? 0.0f : k_pi);
-  float respawn_z = car.state.is_demoed && car.info.config.has_respawn_height
-                        ? car.info.config.respawn_height_uu
-                        : consts::car::spawn::respawn_z;
+  bool demoed = car.state.is_demoed;
+  bool orange = car.info.team == Team::Orange;
+  float respawn_z = demoed ? car_demo_respawn_height_uu(car.info.config)
+                           : consts::car::spawn::respawn_z;
   PhysState phys{{sp.x, sp.y * -team_y_dir(car.info.team), respawn_z},
-                 mat3a_from_euler_zyx(yaw, 0.0f, 0.0f),
+                 demoed ? spawn_basis(world, sp.yaw_ang, orange)
+                        : mat3a_from_euler_zyx(
+                              sp.yaw_ang + (orange ? k_pi : 0.0f), 0.0f, 0.0f),
                  Vec3A::zero(),
                  Vec3A::zero()};
   CarState ns = car_state_from_core(car_core_grounded(phys, boost_amount));
-  ns.cache.is_on_ground = true;
+  ns.cache.is_on_ground = !demoed;
   car_set_state(car, rb, ns);
   car.vehicle.reset_transient_contacts();
   car.sticky_gate_prev = false;
@@ -1236,16 +1249,33 @@ RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w) {
   }
 }
 
-RS_HD bool car_activate_for_tick(Car &car, RigidBody &rb, Rng &rng,
-                                 GameMode mode, const MutatorConfig &mut) {
+RS_HD void car_copy_tick_start_motion(Car &car, const RigidBody &rb) {
+  car.state.phys.rot_mat = rb.world_trans.matrix3;
+  car.state.phys.vel = rb.lin_vel * consts::bt_to_uu;
+  car.state.phys.ang_vel = rb.ang_vel;
+}
+
+RS_HD void car_prepare_respawned_tick_start(Car &car, RigidBody &rb,
+                                            Mat3A &tick_start_basis) {
+  tick_start_basis = rb.world_trans.matrix3;
+  quantize_body_motion(rb);
+  quantize_body_own_rotation(rb);
+  car_copy_tick_start_motion(car, rb);
+}
+
+RS_HD bool car_activate_for_tick(Car &car, RigidBody &rb,
+                                 const StaticWorldData &world, Rng &rng,
+                                 GameMode mode, const MutatorConfig &mut,
+                                 Mat3A &tick_start_basis) {
   using namespace consts;
   CarState &s = car.state;
   if (s.is_demoed) {
     s.demo_respawn_timer = max_f32_c(s.demo_respawn_timer - tick_time, 0.0f);
     if (s.demo_respawn_timer == 0.0f) {
       CarControls controls = s.controls;
-      car_respawn(car, rb, rng, mode, mut.car_spawn_boost_amount);
+      car_respawn(car, rb, world, rng, mode, mut.car_spawn_boost_amount);
       s.controls = controls;
+      car_prepare_respawned_tick_start(car, rb, tick_start_basis);
     } else {
       rb.set_activation_state(ActivationState::DisableSimulation);
       rb.collision_flags |= k_flag_no_contact_response;
@@ -1331,13 +1361,13 @@ RS_HD void car_limit_auto_flip_spin(const Car &car, RigidBody &rb) {
 
 RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
                                 const MutatorConfig &mut,
-                                const Mat3A &tick_start_basis,
+                                Mat3A &tick_start_basis,
                                 const VehicleHit *precomputed_hits,
                                 float *deferred_throttle) {
   using namespace consts;
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   CarState &s = car.state;
-  if (!car_activate_for_tick(car, rb, rng, mode, mut)) {
+  if (!car_activate_for_tick(car, rb, *w.s, rng, mode, mut, tick_start_basis)) {
     return false;
   }
   float quant_throttle = quantize_axis_input(s.controls.throttle);
@@ -1427,7 +1457,7 @@ RS_HDI void car_post_tick_update(Car &car, World &w) {
 
 RS_HD void car_finish_physics_tick(Car &car, RigidBody &rb) {
   using namespace consts;
-  if (car.state.is_demoed) {
+  if (car.state.is_demoed && !rb.is_active()) {
     return;
   }
   if (car.vel_impulse_cache != Vec3A::zero()) {

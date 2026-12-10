@@ -1130,7 +1130,7 @@ uint32_t arena_add_car(const HostStatic &st, Arena &a, const CarSpec &spec) {
   car.state = car_state_from_core(
       car_core_grounded(car_state_default().phys, mut.car_spawn_boost_amount));
   car.state.cache.is_on_ground = true;
-  car_respawn(car, w.dyn_body(body_idx), a.rng, st.view().mode,
+  car_respawn(car, w.dyn_body(body_idx), *w.s, a.rng, st.view().mode,
               mut.car_spawn_boost_amount);
   w.dyn_body(body_idx).user_pointer = idx;
   a.num_cars += 1;

@@ -116,7 +116,7 @@ inline constexpr float used_per_second = 33.3f;
 inline constexpr float min_time = 0.1f;
 inline constexpr float accel_ground = 2975.0f / 3.0f;
 inline constexpr float accel_air = accel_ground;
-inline constexpr float spawn_amount = max / 3.0f;
+inline constexpr float spawn_amount = 33.3f;
 inline constexpr float recharge_per_second = 10.0f;
 inline constexpr float recharge_delay = 0.25f;
 }
@@ -213,6 +213,11 @@ namespace spawn {
 inline constexpr float rest_z = 17.0f;
 inline constexpr float respawn_z = 36.0f;
 inline constexpr float respawn_time = 3.0f;
+RS_HD float body_respawn_height_uu(int preset) {
+  static constexpr float heights[num_body_presets] = {
+      36.02f, 36.01f, 38.84f, 36.0f, 37.53f, 35.05f, 36.0f};
+  return heights[preset];
+}
 
 RS_HD int kickoff_locations(GameMode mode, const CarSpawnPos *&out) {
   static constexpr CarSpawnPos soccar[5] = {

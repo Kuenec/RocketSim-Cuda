@@ -69,7 +69,7 @@ RS_HD void arena_respawn_car(const ArenaStatic &st, Arena &a,
                              uint32_t car_idx) {
   World w = arena_world(st, a);
   Car &car = a.cars[car_idx];
-  car_respawn(car, w.dyn_body(car.rigid_body_idx), a.rng, st.mode,
+  car_respawn(car, w.dyn_body(car.rigid_body_idx), *w.s, a.rng, st.mode,
               a.mutators.car_spawn_boost_amount);
 }
 
