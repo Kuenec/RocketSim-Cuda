@@ -62,6 +62,7 @@ struct ArenaSetup {
   Vec3A min_pos{-5600.0f, -6000.0f, 0.0f};
   Vec3A max_pos{5600.0f, 6000.0f, 2200.0f};
   float max_aabb_len = 370.0f;
+  uint32_t num_cars = k_max_cars;
   bool no_ball_rot = false;
   BallRotationMode ball_rotation = BallRotationMode::Simulated;
   bool has_custom_pads = false;

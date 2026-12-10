@@ -1040,6 +1040,10 @@ void HostStatic::build_statics(const MeshLibrary &library) {
       bounds.axis = k_plane_bounds_all_axes;
     }
   }
+  uint32_t moving = setup_.num_cars + 1;
+  sw.max_manifolds =
+      std::min(static_cast<uint32_t>(k_max_manifolds),
+               moving * sw.num_static_bodies + moving * (moving - 1) / 2);
   sw.static_bodies = static_bodies.data();
   sw.static_proxies = static_proxies.data();
   sw.meshes = mesh_views.data();

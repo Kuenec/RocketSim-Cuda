@@ -858,7 +858,7 @@ struct ArenaBatch::Impl {
 
   rsc::Arena download(uint32_t arena) {
     check_arena(arena);
-    rsc::Arena a;
+    rsc::Arena a{};
 #ifdef RSC_HAS_CUDA
     if (device_arena(arena)) {
       flush_controls();
@@ -909,6 +909,7 @@ ArenaBatch::ArenaBatch(Backend backend, std::shared_ptr<const MeshSet> meshes,
   setup.min_pos = to_internal(config.min_pos);
   setup.max_pos = to_internal(config.max_pos);
   setup.max_aabb_len = config.max_aabb_len;
+  setup.num_cars = im.num_cars;
   setup.no_ball_rot = config.no_ball_rot;
   setup.ball_rotation = static_cast<rsc::BallRotationMode>(
       static_cast<uint8_t>(config.ball_rotation));

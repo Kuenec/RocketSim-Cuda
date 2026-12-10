@@ -24,7 +24,7 @@ RS_HD int dispatcher_lookup(const ArenaPhysics &a, uint32_t b0, uint32_t b1) {
 
 RS_HD int dispatcher_insert(World &w, const PersistentManifold &m) {
   ArenaPhysics &a = *w.a;
-  if (a.num_manifolds >= static_cast<uint32_t>(k_max_manifolds)) {
+  if (a.num_manifolds >= w.s->max_manifolds) {
     w.flag_error(k_error_manifolds_overflow);
     return -1;
   }
@@ -36,7 +36,7 @@ RS_HD int dispatcher_insert(World &w, const PersistentManifold &m) {
 RS_HD int dispatcher_insert_empty(World &w, const RigidBody &body0,
                                   const RigidBody &body1) {
   ArenaPhysics &a = *w.a;
-  if (a.num_manifolds >= static_cast<uint32_t>(k_max_manifolds)) {
+  if (a.num_manifolds >= w.s->max_manifolds) {
     w.flag_error(k_error_manifolds_overflow);
     return -1;
   }

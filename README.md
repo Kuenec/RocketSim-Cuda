@@ -56,7 +56,7 @@ std::vector<ContactManifold> manifolds = batch.contact_manifolds(0);
 batch.set_contact_manifolds(0, manifolds);
 ```
 
-Body ids index the arena's body array: the static arena bodies first, then the ball and the cars. The setters check every value before they write and throw `StateError` with the same cases as upstream's `StateError`, leaving the arena unchanged. One difference from upstream: the static bodies are shared by all arenas of a batch, so `set_body_state` on a static body throws `std::logic_error`.
+Body ids index the arena's body array: the static arena bodies first, then the ball and the cars. The setters check every value before they write and throw `StateError` with the same cases as upstream's `StateError`, leaving the arena unchanged. One difference from upstream: the static bodies are shared by all arenas of a batch, so `set_body_state` on a static body throws `std::logic_error`. Another: an arena holds one contact manifold for every pair of bodies that includes the ball or a car, 128 at most, and a batch stores exactly that many on the GPU. A manifold between two static bodies takes one of those places, and one that no longer fits raises the arena's manifold overflow error flag.
 
 ## Verification
 

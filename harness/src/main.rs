@@ -1098,6 +1098,23 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
             out.push(rotation);
         }
     }
+    for (blue, orange) in [(1, 1), (2, 2)] {
+        let mut full = base(
+            format!("soccar_{blue}v{orange}_full_contact_table"),
+            GameMode::Soccar,
+            team_layout(blue, orange, 0),
+        );
+        full.arenas = 8;
+        full.ticks = scale(1600);
+        full.seed = 431;
+        full.physics_access = true;
+        full.actions = vec![
+            (scale(400), Action::FullContactTable),
+            (scale(800), Action::CarsCollide),
+            (scale(1200), Action::FullContactTable),
+        ];
+        out.push(full);
+    }
     out
 }
 

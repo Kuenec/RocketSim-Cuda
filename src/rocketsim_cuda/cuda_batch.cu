@@ -105,32 +105,35 @@ bool maps_device_memory(int device) {
 
 class ReallocatedArenas {
 public:
+  explicit ReallocatedArenas(size_t row_bytes) : row_bytes_(row_bytes) {}
+
   void fit(size_t count) {
     if (count == count_) {
       return;
     }
-    DeviceArray<Arena> fitted;
-    fitted.allocate(count);
+    DeviceArray<unsigned char> fitted;
+    fitted.allocate(count * row_bytes_);
     size_t kept = std::min(count, count_);
     if (kept != 0) {
-      check(cudaMemcpy(fitted.get(), arenas_.get(), kept * sizeof(Arena),
+      check(cudaMemcpy(fitted.get(), rows_.get(), kept * row_bytes_,
                        cudaMemcpyDeviceToDevice),
             "arena move");
     }
-    arenas_.swap(fitted);
+    rows_.swap(fitted);
     count_ = count;
   }
 
-  Arena *get() const { return arenas_.get(); }
+  unsigned char *get() const { return rows_.get(); }
 
 private:
-  DeviceArray<Arena> arenas_;
+  DeviceArray<unsigned char> rows_;
+  size_t row_bytes_;
   size_t count_ = 0;
 };
 
 class MappedArenas {
 public:
-  MappedArenas() = default;
+  explicit MappedArenas(size_t row_bytes) : row_bytes_(row_bytes) {}
   MappedArenas(const MappedArenas &) = delete;
   MappedArenas &operator=(const MappedArenas &) = delete;
   ~MappedArenas() {
@@ -188,17 +191,20 @@ public:
     }
   }
 
-  Arena *get() const { return reinterpret_cast<Arena *>(base_); }
+  unsigned char *get() const {
+    return reinterpret_cast<unsigned char *>(base_);
+  }
 
 private:
   size_t chunks_for(size_t count) const {
-    return (count * sizeof(Arena) + chunk_bytes_ - 1) / chunk_bytes_;
+    return (count * row_bytes_ + chunk_bytes_ - 1) / chunk_bytes_;
   }
 
   CUdeviceptr chunk_address(size_t chunk) const {
     return base_ + chunk * chunk_bytes_;
   }
 
+  size_t row_bytes_;
   CUdeviceptr base_ = 0;
   size_t reserved_bytes_ = 0;
   size_t chunk_bytes_ = 0;
@@ -272,7 +278,7 @@ __global__ void order_blocks_kernel(const uint32_t *block_cycles,
 }
 
 __global__ void resident_step_kernel(const ArenaStatic *__restrict__ st,
-                                     Arena *arenas, StepScratch *scratch,
+                                     ArenaRows arenas, StepScratch *scratch,
                                      uint32_t num_arenas,
                                      uint32_t lanes_per_arena, uint32_t ticks,
                                      bool reset_counters) {
@@ -280,17 +286,15 @@ __global__ void resident_step_kernel(const ArenaStatic *__restrict__ st,
                    reset_counters, blockIdx.x, blockIdx.x, __activemask());
 }
 
-static_assert(sizeof(Arena) % sizeof(uint64_t) == 0);
-static_assert(alignof(Arena) >= alignof(uint64_t));
+static_assert(alignof(Arena) % alignof(uint64_t) == 0);
 
-__global__ void copy_arenas_kernel(const Arena *from, Arena *to,
+__global__ void copy_arenas_kernel(ArenaRows from, ArenaRows to,
                                    const uint32_t *from_arenas,
                                    const uint32_t *to_arenas) {
-  const auto *src = reinterpret_cast<const unsigned char *>(
-      from + (from_arenas ? from_arenas[blockIdx.x] : blockIdx.x));
-  auto *dst = reinterpret_cast<unsigned char *>(
-      to + (to_arenas ? to_arenas[blockIdx.x] : blockIdx.x));
-  for (size_t offset = threadIdx.x * sizeof(uint64_t); offset < sizeof(Arena);
+  const unsigned char *src =
+      from.row(from_arenas ? from_arenas[blockIdx.x] : blockIdx.x);
+  unsigned char *dst = to.row(to_arenas ? to_arenas[blockIdx.x] : blockIdx.x);
+  for (size_t offset = threadIdx.x * sizeof(uint64_t); offset < from.row_bytes;
        offset += blockDim.x * sizeof(uint64_t)) {
     uint64_t word;
     memcpy(&word, __builtin_assume_aligned(src + offset, alignof(uint64_t)),
@@ -300,7 +304,7 @@ __global__ void copy_arenas_kernel(const Arena *from, Arena *to,
   }
 }
 
-__global__ void controls_kernel(Arena *arenas,
+__global__ void controls_kernel(ArenaRows arenas,
                                 const rocketsim_cuda::CarControls *controls,
                                 const uint8_t *mask, uint32_t cars_per_arena,
                                 uint32_t total) {
@@ -312,13 +316,13 @@ __global__ void controls_kernel(Arena *arenas,
       rocketsim_cuda::convert::to_internal(controls[i]);
 }
 
-__global__ void op_kernel(const ArenaStatic *__restrict__ st, Arena *arena,
-                          ArenaOp op) {
-  arena_apply_op(*st, *arena, op);
+__global__ void op_kernel(const ArenaStatic *__restrict__ st, ArenaRows arenas,
+                          uint32_t arena, ArenaOp op) {
+  arena_apply_op(*st, arenas[arena], op);
 }
 
 __global__ void kickoff_kernel(const ArenaStatic *__restrict__ st,
-                               Arena *arenas, uint32_t num_arenas,
+                               ArenaRows arenas, uint32_t num_arenas,
                                const uint8_t *mask, const uint64_t *seeds) {
   uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= num_arenas || mask[i] == 0) {
@@ -329,7 +333,7 @@ __global__ void kickoff_kernel(const ArenaStatic *__restrict__ st,
 }
 
 __global__ void set_state_kernel(const ArenaStatic *__restrict__ st,
-                                 Arena *arenas, uint32_t num_arenas,
+                                 ArenaRows arenas, uint32_t num_arenas,
                                  const uint8_t *mask,
                                  const rocketsim_cuda::BallState *balls,
                                  const rocketsim_cuda::CarReset *cars,
@@ -352,8 +356,8 @@ __global__ void set_state_kernel(const ArenaStatic *__restrict__ st,
 }
 
 __global__ void export_kernel(const ArenaStatic *__restrict__ st,
-                              const Arena *arenas, uint32_t first,
-                              uint32_t count, const uint8_t *mask,
+                              ArenaRows arenas, uint32_t first, uint32_t count,
+                              const uint8_t *mask,
                               rocketsim_cuda::StateBuffers out) {
   uint32_t i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= count || (mask && !mask[first + i])) {
@@ -399,10 +403,12 @@ struct CudaBatch::Impl {
   DeviceArray<Aabb> pad_aabbs;
   DeviceArray<BvhWideNode> pad_nodes;
   DeviceArray<BvhWideLeaf> pad_leaves;
+  size_t row_bytes;
   std::variant<ReallocatedArenas, MappedArenas> arenas;
 
-  Arena *arena_rows() const {
-    return std::visit([](const auto &held) { return held.get(); }, arenas);
+  ArenaRows arena_rows() const {
+    return {std::visit([](const auto &held) { return held.get(); }, arenas),
+            static_cast<uint32_t>(row_bytes)};
   }
 
   void fit_arenas(size_t count) {
@@ -514,7 +520,9 @@ struct CudaBatch::Impl {
   }
 
   Impl(const HostStatic &st, uint32_t capacity, uint32_t n, uint32_t cars)
-      : num_arenas(n), lanes_per_arena(1) {
+      : num_arenas(n), lanes_per_arena(1),
+        row_bytes(arena_row_bytes(st.view().world.max_manifolds)),
+        arenas(std::in_place_type<ReallocatedArenas>, row_bytes) {
     check(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
           "cudaStreamCreate");
     view = st.view();
@@ -562,7 +570,7 @@ struct CudaBatch::Impl {
     next_block.allocate(1);
     check(cudaGetDevice(&device), "cudaGetDevice");
     if (maps_device_memory(device)) {
-      arenas.emplace<MappedArenas>().reserve(capacity, device);
+      arenas.emplace<MappedArenas>(row_bytes).reserve(capacity, device);
     }
     fit_arenas(n);
     int device_sms = 0;
@@ -623,18 +631,20 @@ CudaBatch::CudaBatch(const HostStatic &st, uint32_t capacity,
 CudaBatch::~CudaBatch() = default;
 
 void CudaBatch::upload(uint32_t first, uint32_t count, const Arena *src) {
-  check(cudaMemcpyAsync(impl_->arena_rows() + first, src, sizeof(Arena) * count,
-                        cudaMemcpyHostToDevice, impl_->stream),
-        "arena upload");
+  ArenaRows rows = impl_->arena_rows();
+  for (uint32_t i = 0; i < count; ++i) {
+    check(cudaMemcpyAsync(rows.row(first + i), src + i, rows.row_bytes,
+                          cudaMemcpyHostToDevice, impl_->stream),
+          "arena upload");
+  }
 }
 
 void CudaBatch::download(uint32_t arena, Arena &dst) {
-  read(arena, 0, sizeof(Arena), &dst);
+  read(arena, 0, impl_->row_bytes, &dst);
 }
 
 void CudaBatch::read(uint32_t arena, size_t offset, size_t size, void *dst) {
-  const char *src =
-      reinterpret_cast<const char *>(impl_->arena_rows() + arena) + offset;
+  const unsigned char *src = impl_->arena_rows().row(arena) + offset;
   check(cudaMemcpyAsync(dst, src, size, cudaMemcpyDeviceToHost, impl_->stream),
         "arena read");
   sync();
@@ -642,7 +652,7 @@ void CudaBatch::read(uint32_t arena, size_t offset, size_t size, void *dst) {
 
 void CudaBatch::apply_op(uint32_t arena, const ArenaOp &op) {
   op_kernel<<<1, 1, 0, impl_->stream>>>(impl_->device_view.get(),
-                                        impl_->arena_rows() + arena, op);
+                                        impl_->arena_rows(), arena, op);
   check(cudaGetLastError(), "arena op kernel launch");
 }
 
@@ -948,13 +958,14 @@ void CudaBatch::copy_from(const CudaBatch &src, const uint32_t *src_arenas,
     sync();
     return;
   }
-  DeviceArray<Arena> staging;
-  staging.allocate(kept);
+  DeviceArray<unsigned char> staging;
+  staging.allocate(kept * im.row_bytes);
+  ArenaRows staged_rows{staging.get(), static_cast<uint32_t>(im.row_bytes)};
   copy_arenas_kernel<<<kept, k_copy_block_size, 0, im.stream>>>(
-      im.arena_rows(), staging.get(), from_device, nullptr);
+      im.arena_rows(), staged_rows, from_device, nullptr);
   check(cudaGetLastError(), "arena gather kernel launch");
   copy_arenas_kernel<<<kept, k_copy_block_size, 0, im.stream>>>(
-      staging.get(), im.arena_rows(), nullptr, to_device);
+      staged_rows, im.arena_rows(), nullptr, to_device);
   check(cudaGetLastError(), "arena scatter kernel launch");
   sync();
 }

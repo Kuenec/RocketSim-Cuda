@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "rsc/bullet/dynamics.hpp"
@@ -66,7 +67,6 @@ struct ArenaEventCounters {
 };
 
 struct Arena {
-  ArenaPhysics phys;
   Ball ball;
   uint32_t num_cars;
   uint8_t ball_extra_hit_order[k_max_cars];
@@ -87,7 +87,16 @@ struct Arena {
   ArenaEvent events[k_max_events];
   LandedWheels landed[k_max_cars];
   ArenaEventCounters counters;
+  ArenaPhysics phys;
 };
+
+constexpr size_t arena_row_bytes(uint32_t max_manifolds) {
+  size_t used = offsetof(Arena, phys) + offsetof(ArenaPhysics, manifolds) +
+                max_manifolds * sizeof(PersistentManifold);
+  return (used + alignof(Arena) - 1) / alignof(Arena) * alignof(Arena);
+}
+
+static_assert(arena_row_bytes(k_max_manifolds) == sizeof(Arena));
 
 struct ArenaStatic {
   StaticWorldData world;

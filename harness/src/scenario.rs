@@ -155,6 +155,7 @@ pub enum Action {
     CarsDropTogether,
     NegativeZeroVelocities,
     PhysicsEdit,
+    FullContactTable,
     KickoffMaskedSeeded,
     KickoffMaskedRng,
     CarsCollide,
@@ -815,6 +816,41 @@ fn cars_drop_together(
         };
         arena.place_car(car, core);
         ours.set_car_state(i as u32, car as u32, &ffi_core(&core))?;
+    }
+    Ok(())
+}
+
+fn full_contact_table(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Result<(), String> {
+    let bodies: Vec<_> = arena.physics_body_ids().collect();
+    let first_moving = arena.ball_body_id().index();
+    let mut manifolds: Vec<ContactManifold> = arena.contact_manifolds().collect();
+    let held = |manifolds: &[ContactManifold], a: usize, b: usize| {
+        manifolds.iter().any(|m| {
+            let (m0, m1) = (m.body0.index(), m.body1.index());
+            (m0, m1) == (a, b) || (m0, m1) == (b, a)
+        })
+    };
+    for (k, &body0) in bodies.iter().enumerate() {
+        for &body1 in &bodies[k + 1..] {
+            if body1.index() < first_moving || held(&manifolds, body0.index(), body1.index()) {
+                continue;
+            }
+            manifolds.push(ContactManifold {
+                body0,
+                body1,
+                contact_breaking_threshold: 0.02,
+                contact_processing_threshold: 0.02,
+                points: Vec::new(),
+            });
+        }
+    }
+    set_manifolds_both("full contact table", arena, ours, i, &manifolds)?;
+    let stored = ours.contact_manifolds(i)?.len();
+    if stored != manifolds.len() {
+        return Err(format!(
+            "the batch holds {stored} of the {} manifolds a full table has",
+            manifolds.len()
+        ));
     }
     Ok(())
 }
@@ -3067,6 +3103,12 @@ fn apply_action(
             for (i, arena) in upstream.iter_mut().enumerate() {
                 physics_edit(arena, ours, i as u32, rng)
                     .map_err(|e| format!("physics edit, arena {i} at tick {tick}: {e}"))?;
+            }
+        }
+        Action::FullContactTable => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                full_contact_table(arena, ours, i as u32)
+                    .map_err(|e| format!("full contact table, arena {i} at tick {tick}: {e}"))?;
             }
         }
         Action::BallIntoGoal => {

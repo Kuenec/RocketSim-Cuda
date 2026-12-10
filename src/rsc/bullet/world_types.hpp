@@ -88,6 +88,7 @@ struct StaticWorldData {
   uint32_t num_static_bodies;
   uint32_t num_planes;
   PlaneBounds planes[k_max_static_planes];
+  uint32_t max_manifolds;
   const RigidBody *static_bodies;
   const BroadphaseProxy *static_proxies;
   const MeshView *meshes;
@@ -118,7 +119,6 @@ struct ArenaPhysics {
   BroadphasePair pairs[k_max_pairs];
   uint32_t num_manifolds;
   uint32_t manifold_keys[k_max_manifolds];
-  PersistentManifold manifolds[k_max_manifolds];
   uint32_t num_active;
   uint16_t active[k_max_manifolds];
   Vec3A gravity;
@@ -130,6 +130,7 @@ struct ArenaPhysics {
   uint32_t puck_hull_count;
   Vec3A puck_hull_points[k_max_hull_points];
   uint8_t tile_broken[140];
+  PersistentManifold manifolds[k_max_manifolds];
 };
 
 struct World {
