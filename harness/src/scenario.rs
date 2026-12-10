@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rocketsim::consts::boost_pads::CYL_RAD_SMALL;
-use rocketsim::physics::{BodyState, ContactManifold, ContactPoint, StateError};
+use rocketsim::physics::{BodyId, BodyState, ContactManifold, ContactPoint, StateError};
 use rocketsim::{
     Arena, ArenaConfig, ArenaEvent, ArenaMemWeightMode, ArenaState, BallRotationMode, BallState,
     BoostPadConfig, BoostPadState, CarBodyConfig, CarControls, CarCore, DemoMode, GameMode, Mat3A,
@@ -135,6 +135,8 @@ pub enum Action {
     CarsCollide,
     CarsOnRoof,
     CarOnCarInertiaImport,
+    CarSlidesOnRoof,
+    ReverseCarManifolds,
     JumpFlags(CarStatePath),
     ReseedCars,
     PadApproach,
@@ -1059,6 +1061,73 @@ fn car_on_car_inertia_import(
     Ok(())
 }
 
+fn car_slides_on_roof(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: usize,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let yaw = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+    let yaw_offset = if i % 2 == 0 {
+        0.0
+    } else {
+        rng.range(-std::f32::consts::PI, std::f32::consts::PI)
+    };
+    let ground = Vec3A::new(rng.range(-2000.0, 2000.0), rng.range(-3000.0, 3000.0), 17.0);
+    let bottom = Mat3A::from_rotation_z(yaw);
+    let top = Mat3A::from_rotation_z(yaw + yaw_offset)
+        * Mat3A::from_rotation_x(rng.range(-0.05, 0.05))
+        * Mat3A::from_rotation_y(rng.range(-0.05, 0.05));
+    let lift = Vec3A::new(
+        rng.range(-80.0, 80.0),
+        rng.range(-50.0, 50.0),
+        rng.range(38.0, 41.0),
+    );
+    let heading = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+    let speed = rng.range(0.0, 300.0);
+    let slide = Vec3A::new(heading.cos() * speed, heading.sin() * speed, -20.0);
+    let spin = Vec3A::new(0.0, 0.0, rng.range(-2.0, 2.0));
+    let placements = [
+        (ground, bottom, Vec3A::ZERO, Vec3A::ZERO),
+        (ground + bottom * lift, top, slide, spin),
+    ];
+    for (c, (pos, rot_mat, vel, ang_vel)) in placements.into_iter().enumerate() {
+        let core = CarCore {
+            phys: PhysState {
+                pos,
+                rot_mat,
+                vel,
+                ang_vel,
+            },
+            ..CarCore::DEFAULT
+        };
+        arena.place_car(c, core);
+        ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+    }
+    Ok(())
+}
+
+fn reverse_car_manifolds(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Result<(), String> {
+    let car_bodies: Vec<BodyId> = (0..arena.num_cars())
+        .filter_map(|c| arena.car_body_id(c))
+        .collect();
+    let mut manifolds: Vec<ContactManifold> = arena.contact_manifolds().collect();
+    for m in &mut manifolds {
+        if !car_bodies.contains(&m.body0) || !car_bodies.contains(&m.body1) {
+            continue;
+        }
+        std::mem::swap(&mut m.body0, &mut m.body1);
+        for p in &mut m.points {
+            std::mem::swap(&mut p.local_point_a, &mut p.local_point_b);
+            std::mem::swap(&mut p.pos_world_on_a, &mut p.pos_world_on_b);
+            p.normal_world_on_b = -p.normal_world_on_b;
+        }
+    }
+    arena.clear_persistent_manifolds();
+    ours.clear_persistent_manifolds(i)?;
+    set_manifolds_both("reversed car manifolds", arena, ours, i, &manifolds)
+}
+
 struct ControlState {
     current: CarControls,
     hold: u32,
@@ -1972,6 +2041,16 @@ fn apply_action(
         Action::PadDue(step) => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 pad_due_step(arena, ours, i, step, rng)?;
+            }
+        }
+        Action::CarSlidesOnRoof => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                car_slides_on_roof(arena, ours, i, rng)?;
+            }
+        }
+        Action::ReverseCarManifolds => {
+            for (i, arena) in upstream.iter_mut().enumerate().filter(|(i, _)| i % 2 == 1) {
+                reverse_car_manifolds(arena, ours, i as u32)?;
             }
         }
         Action::CarOnCarInertiaImport => {

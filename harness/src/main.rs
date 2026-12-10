@@ -630,6 +630,26 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(car_on_car);
 
+    let mut roof_slides = base(
+        "soccar_1v1_roof_slides".into(),
+        GameMode::Soccar,
+        team_layout(1, 1, 0),
+    );
+    roof_slides.arenas = 64;
+    roof_slides.ticks = scale(2000);
+    roof_slides.controls = ControlSource::Idle;
+    roof_slides.seed = 554;
+    roof_slides.actions = (0..7)
+        .flat_map(|k| {
+            let start = scale(300) * k + 1;
+            [
+                (start, Action::CarSlidesOnRoof),
+                (start + scale(80), Action::ReverseCarManifolds),
+            ]
+        })
+        .collect();
+    out.push(roof_slides);
+
     for ticks_per_step in [1, 8] {
         let mut overdriven = base(
             format!("soccar_2v2_overdriven_controls_x{ticks_per_step}"),
