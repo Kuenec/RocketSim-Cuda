@@ -446,6 +446,10 @@ int rsc_batch_restore_ball_extra_hit_order(RscBatch *batch, uint32_t arena,
   });
 }
 
+int rsc_batch_refresh_collision_bounds(RscBatch *batch, uint32_t arena) {
+  return guarded([&] { batch->batch->refresh_collision_bounds(arena); });
+}
+
 int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena) {
   return guarded([&] { batch->batch->clear_persistent_manifolds(arena); });
 }

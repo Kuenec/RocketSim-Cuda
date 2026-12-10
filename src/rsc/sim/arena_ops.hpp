@@ -60,6 +60,11 @@ RS_HD void arena_refresh_car_sticky_gate(const ArenaStatic &st, Arena &a,
   car_refresh_sticky_gate(a.cars[car_idx], w, bases);
 }
 
+RS_HD void arena_refresh_collision_bounds(const ArenaStatic &st, Arena &a) {
+  World w = arena_world(st, a);
+  collision_update_aabbs(w);
+}
+
 RS_HD void arena_refresh_car_contacts(const ArenaStatic &st, Arena &a,
                                       uint32_t car_idx) {
   World w = arena_world(st, a);
@@ -431,7 +436,8 @@ enum class ArenaOpKind : uint8_t {
   SeedCarPreviousExtraHit,
   SeedCarWorldWheelNormals,
   RestoreDynamicProxyOrder,
-  RestoreBallExtraHitOrder
+  RestoreBallExtraHitOrder,
+  RefreshCollisionBounds
 };
 
 struct ArenaOp {
@@ -604,6 +610,9 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     break;
   case ArenaOpKind::RestoreBallExtraHitOrder:
     arena_restore_ball_extra_hit_order(a, op.ball_extra_hit_order);
+    break;
+  case ArenaOpKind::RefreshCollisionBounds:
+    arena_refresh_collision_bounds(st, a);
     break;
   }
 }

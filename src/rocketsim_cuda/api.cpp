@@ -1420,6 +1420,12 @@ bool ArenaBatch::restore_ball_extra_hit_order(
   return true;
 }
 
+void ArenaBatch::refresh_collision_bounds(uint32_t arena) {
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::RefreshCollisionBounds;
+  impl_->apply(arena, op);
+}
+
 void ArenaBatch::clear_persistent_manifolds(uint32_t arena) {
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::ClearManifolds;
