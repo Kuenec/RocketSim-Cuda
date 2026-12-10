@@ -14,16 +14,6 @@ struct CarControls {
   float throttle, steer, pitch, yaw, roll;
   bool jump, boost, handbrake;
 
-  RS_HD CarControls clamped() const {
-    CarControls c = *this;
-    c.throttle = clamp_f32(c.throttle, -1.0f, 1.0f);
-    c.steer = clamp_f32(c.steer, -1.0f, 1.0f);
-    c.pitch = clamp_f32(c.pitch, -1.0f, 1.0f);
-    c.yaw = clamp_f32(c.yaw, -1.0f, 1.0f);
-    c.roll = clamp_f32(c.roll, -1.0f, 1.0f);
-    return c;
-  }
-
   RS_HDI Vec3A pyr() const { return {pitch, yaw, roll}; }
 };
 
@@ -424,6 +414,7 @@ struct Car {
   Vec3A vel_impulse_cache;
   CarState state;
   bool sticky_gate_prev;
+  bool refresh_sticky_on_step;
 };
 
 RS_HD void car_suspension_strengths(float inv_mass, float front_x_bt,
@@ -468,6 +459,7 @@ RS_HD void car_set_state(Car &car, RigidBody &rb, const CarState &state) {
 
 RS_HD void car_reset_transient_contacts(Car &car) {
   car.vehicle.reset_transient_contacts();
+  car.refresh_sticky_on_step = false;
   car.sticky_gate_prev = false;
   car.state.cache.world_wheels_prev = 0;
   car.state.cache.is_on_ground = false;
@@ -515,6 +507,7 @@ RS_HD void car_respawn(Car &car, RigidBody &rb, const StaticWorldData &world,
   CarState ns = car_state_from_core(car_core_grounded(phys, boost_amount));
   ns.cache.is_on_ground = !demoed;
   car_set_state(car, rb, ns);
+  car.refresh_sticky_on_step = true;
   car.vehicle.reset_transient_contacts();
   car.sticky_gate_prev = false;
   car.state.cache.world_wheels_prev = 0;
@@ -631,10 +624,8 @@ RS_HD void car_refresh_contact_state(Car &car, const World &w) {
   cache.is_on_ground = car.state.num_wheels_in_contact() >= 3;
 }
 
-RS_HD void car_update_wheels(Car &car, const RigidBody &rb,
-                             float forward_speed_uu, float quant_throttle,
-                             const MutatorConfig &mut, bool &has_cached_up,
-                             Vec3A &cached_up, Vec3A &linear_force) {
+RS_HD void car_update_wheel_controls(Car &car, float forward_speed_uu,
+                                     float quant_throttle) {
   using namespace consts;
   CarState &s = car.state;
   float handbrake_delta =
@@ -718,47 +709,50 @@ RS_HD void car_update_wheels(Car &car, const RigidBody &rb,
   }
   car.vehicle.wheels[0].steer_angle = steer_angle;
   car.vehicle.wheels[1].steer_angle = steer_angle;
-  bool imported_world_contact = false;
-  if (!car.sticky_gate_prev && s.cache.is_on_ground) {
-    for (int i = 0; i < 4; ++i) {
-      imported_world_contact =
-          imported_world_contact ||
-          (s.cache.wheel_has_contact[i] &&
-           s.cache.wheels_with_contact[i].user_info == UserInfoType::None);
+}
+
+RS_HD bool car_prior_sticky_up(const Car &car, const RigidBody &rb,
+                               Vec3A &upwards_dir) {
+  if (car.sticky_gate_prev) {
+    upwards_dir = car.vehicle.get_upwards_dir_from_wheel_contacts(rb);
+    return true;
+  }
+  const CarCache &cache = car.state.cache;
+  if (!cache.is_on_ground) {
+    return false;
+  }
+  bool has_world = false;
+  Vec3A sum = Vec3A::zero();
+  for (int i = 0; i < 4; ++i) {
+    if (cache.wheel_has_contact[i]) {
+      has_world = has_world ||
+                  cache.wheels_with_contact[i].user_info == UserInfoType::None;
+      sum += cache.wheels_with_contact[i].hit_normal;
     }
   }
-  if (car.sticky_gate_prev || imported_world_contact) {
-    if (!has_cached_up) {
-      if (car.vehicle.num_world_contacts() > 0) {
-        cached_up = car.vehicle.get_upwards_dir_from_wheel_contacts(rb);
-      } else if (imported_world_contact) {
-        Vec3A sum = Vec3A::zero();
-        for (int i = 0; i < 4; ++i) {
-          if (s.cache.wheel_has_contact[i]) {
-            sum += s.cache.wheels_with_contact[i].hit_normal;
-          }
-        }
-        if (!sum.try_normalize(cached_up)) {
-          cached_up = rb.get_up_vector();
-        }
-      } else {
-        cached_up = rb.get_up_vector();
-      }
-      has_cached_up = true;
-    }
-    Vec3A upwards_dir = cached_up;
-    bool full_stick =
-        proc_throttle != 0.0f || abs_speed > car::drive::stopping_forward_vel;
-    float sticky_base = car.info.config.three_wheels ? 0.0f : 0.5f;
-    float sticky_full =
-        car.info.config.three_wheels ? 1.5f : sticky_base + 1.0f;
-    float sticky_target = full_stick ? sticky_full : sticky_base;
-    float sticky_force_scale =
-        abs_f32(upwards_dir.z) * (sticky_base - sticky_target) + sticky_target;
-    float gravity_z = mut.gravity.z;
-    float sticky_accel = -abs_f32(gravity_z) * sticky_force_scale;
-    linear_force += ((upwards_dir * sticky_accel) * uu_to_bt) * mut.car_mass;
+  if (!has_world) {
+    return false;
   }
+  if (!sum.try_normalize(upwards_dir)) {
+    upwards_dir = rb.get_up_vector();
+  }
+  return true;
+}
+
+RS_HD Vec3A car_sticky_force(const Car &car, Vec3A upwards_dir,
+                             float forward_speed_uu, float throttle,
+                             const MutatorConfig &mut) {
+  using namespace consts;
+  bool full_stick = throttle != 0.0f || abs_f32(forward_speed_uu) >
+                                            car::drive::stopping_forward_vel;
+  float sticky_base = car.info.config.three_wheels ? 0.0f : 0.5f;
+  float sticky_full = car.info.config.three_wheels ? 1.5f : sticky_base + 1.0f;
+  float sticky_target = full_stick ? sticky_full : sticky_base;
+  float sticky_force_scale =
+      abs_f32(upwards_dir.z) * (sticky_base - sticky_target) + sticky_target;
+  float gravity_z = mut.gravity.z;
+  float sticky_accel = -abs_f32(gravity_z) * sticky_force_scale;
+  return ((upwards_dir * sticky_accel) * uu_to_bt) * mut.car_mass;
 }
 
 RS_HD float inertia_row_dot(const float *a, const float *b) {
@@ -1352,7 +1346,6 @@ RS_HD bool car_activate_for_tick(Car &car, RigidBody &rb,
   rb.force_activate();
   rb.collision_flags =
       static_cast<uint8_t>(rb.collision_flags & ~k_flag_no_contact_response);
-  s.controls = s.controls.clamped();
   return true;
 }
 
@@ -1387,18 +1380,16 @@ RS_HD FlipPhase car_update_jump_and_flip(
   return {prev_is_flipping, prev_flip_time, flip_ended};
 }
 
-RS_HD void car_apply_pre_tick_forces(Car &car, RigidBody &rb,
-                                     const MutatorConfig &mut,
-                                     float wheel_forward_speed_uu,
-                                     float quant_throttle, int num_in_contact,
-                                     FlipPhase flip) {
-  using namespace consts;
+RS_HD Vec3A car_apply_pre_tick_forces(Car &car, RigidBody &rb,
+                                      const MutatorConfig &mut,
+                                      float quant_throttle, int num_in_contact,
+                                      FlipPhase flip, bool has_cached_up,
+                                      Vec3A cached_up, Vec3A prior_sticky) {
   CarState &s = car.state;
-  bool has_cached_up = false;
-  Vec3A cached_up = Vec3A::zero();
   Vec3A linear_force = Vec3A::zero();
-  car_update_wheels(car, rb, wheel_forward_speed_uu, quant_throttle, mut,
-                    has_cached_up, cached_up, linear_force);
+  if (has_cached_up) {
+    linear_force += prior_sticky;
+  }
   if (!s.cache.is_on_ground) {
     car_update_air_torque(car, rb, mut, num_in_contact, quant_throttle,
                           flip.prev_is_flipping, flip.prev_flip_time,
@@ -1413,6 +1404,12 @@ RS_HD void car_apply_pre_tick_forces(Car &car, RigidBody &rb,
   s.cache.has_world_contact_normal = false;
   s.cache.world_contact_normal = Vec3A::zero();
   car_update_boost(car, rb, mut, linear_force);
+  return linear_force;
+}
+
+RS_HD void car_apply_tick_force(RigidBody &rb, const MutatorConfig &mut,
+                                Vec3A linear_force) {
+  using namespace consts;
   Vec3A gravity_force = (mut.gravity * uu_to_bt) * mut.car_mass;
   Vec3A total_force = linear_force + gravity_force;
   if (total_force != Vec3A::zero()) {
@@ -1450,14 +1447,32 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
       rb.lin_vel == lin_vel_before_jump
           ? forward_speed_uu
           : forward.dot(quantize_velocity_uu(rb.lin_vel * bt_to_uu));
-  car_apply_pre_tick_forces(car, rb, mut, wheel_forward_speed_uu,
-                            quant_throttle, num_in_contact, flip);
+  car_update_wheel_controls(car, wheel_forward_speed_uu, quant_throttle);
+  bool refresh_sticky = car.refresh_sticky_on_step;
+  car.refresh_sticky_on_step = false;
+  Vec3A prior_up = Vec3A::zero();
+  bool has_prior_up = !refresh_sticky && car_prior_sticky_up(car, rb, prior_up);
+  Vec3A prior_sticky =
+      has_prior_up ? car_sticky_force(car, prior_up, wheel_forward_speed_uu,
+                                      quant_throttle, mut)
+                   : Vec3A::zero();
+  Vec3A linear_force =
+      car_apply_pre_tick_forces(car, rb, mut, quant_throttle, num_in_contact,
+                                flip, has_prior_up, prior_up, prior_sticky);
   if (deferred_throttle) {
+    car_apply_tick_force(rb, mut, linear_force);
     *deferred_throttle = quant_throttle;
     return true;
   }
   car.vehicle.update(w, tick_time, s.handbrake_val, quant_throttle,
                      car.info.config.three_wheels, precomputed_hits);
+  if (refresh_sticky && car.vehicle.num_world_contacts() != 0) {
+    Vec3A upwards_dir = car.vehicle.get_upwards_dir_from_wheel_contacts(rb);
+    linear_force = car_sticky_force(car, upwards_dir, forward_speed_uu,
+                                    quant_throttle, mut) +
+                   linear_force;
+  }
+  car_apply_tick_force(rb, mut, linear_force);
   car_limit_auto_flip_spin(car, rb);
   car_update_contact_state(car, w);
   return true;

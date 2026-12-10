@@ -717,6 +717,15 @@ RS_HD bool arena_rays_precomputable(const ArenaStatic &st, Arena &a) {
   return true;
 }
 
+RS_HD bool arena_has_sticky_refresh(const Arena &a) {
+  for (uint32_t c = 0; c < a.num_cars; ++c) {
+    if (a.cars[c].refresh_sticky_on_step) {
+      return true;
+    }
+  }
+  return false;
+}
+
 RS_HD bool ray_hit_dynamic(const World &w, const VehicleHit &hit) {
   return hit.valid && hit.body_idx >= w.num_static();
 }
@@ -843,7 +852,8 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
     }
   }
   uint32_t dynamic_hits = lanes.group_ballot(dynamic_hit);
-  if (plan == CarPhasePlan::Precast && dynamic_hits == 0) {
+  if (plan == CarPhasePlan::Precast && dynamic_hits == 0 &&
+      !arena_has_sticky_refresh(a)) {
     plan = CarPhasePlan::Parallel;
   }
   lanes.barrier();
