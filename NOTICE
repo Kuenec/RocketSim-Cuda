@@ -43,3 +43,8 @@ Third-party code and derived works included in this repository:
    The correctly rounded atan2f and acosf in src/rsc/math/libm.hpp are ported
    from the CORE-MATH versions shipped in glibc
    (https://core-math.gitlabpages.inria.fr/).
+
+4. RocketGPU 1.4.1 (MIT License)
+   The local Y table for the four stock Soccar goal meshes in
+   src/rsc/host/goal_frames.cpp comes from RocketSim v0.4.2, which ported it
+   from RocketGPU 1.4.1 under the MIT License.

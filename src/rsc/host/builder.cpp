@@ -64,6 +64,7 @@ CollisionMeshFile parse_cmf(const std::vector<uint8_t> &bytes) {
     }
   }
   f.hash = hash;
+  f.local_frame = goal_local_frame(hash, bytes, f.vertices);
   return f;
 }
 
@@ -103,6 +104,9 @@ int soccar_component_order(uint32_t hash) {
 }
 
 Vec3A component_translation(const CollisionMeshFile &f) {
+  if (f.local_frame) {
+    return f.local_frame->translation;
+  }
   constexpr float goal_translation = 102.4f;
   Vec3A min = Vec3A::splat(k_f32_max);
   Vec3A max = Vec3A::splat(k_f32_min);
@@ -381,8 +385,9 @@ struct EdgeInfoProcessor {
 ProcessedMesh process_mesh(const CollisionMeshFile &file) {
   ProcessedMesh pm;
   pm.translation = component_translation(file);
-  std::vector<Vec3A> local = file.vertices;
-  if (pm.translation != Vec3A::zero()) {
+  std::vector<Vec3A> local =
+      file.local_frame ? file.local_frame->vertices : file.vertices;
+  if (!file.local_frame && pm.translation != Vec3A::zero()) {
     for (Vec3A &v : local) {
       v = v - pm.translation;
     }

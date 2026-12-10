@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "rsc/host/goal_frames.hpp"
 #include "rsc/math/bvh.hpp"
 #include "rsc/sim/arena_ops.hpp"
 
@@ -18,6 +19,7 @@ struct CollisionMeshFile {
   std::vector<uint32_t> indices;
   std::vector<Vec3A> vertices;
   uint32_t hash;
+  std::optional<MeshLocalFrame> local_frame;
 };
 
 struct ProcessedMesh {

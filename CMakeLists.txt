@@ -55,6 +55,7 @@ endfunction()
 
 add_library(rocketsim_cuda STATIC
   src/rsc/host/builder.cpp
+  src/rsc/host/goal_frames.cpp
   src/rocketsim_cuda/api.cpp)
 target_include_directories(rocketsim_cuda PUBLIC src)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC)
