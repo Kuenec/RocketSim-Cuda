@@ -170,6 +170,7 @@ pub enum Action {
     CarsOnSideWalls,
     CarsIntoGoalBacks,
     CarsAtMaxSpeed,
+    SeedHeldJumps,
     RestoreBroadphaseBounds,
     CarsOverGoalFloorEdge,
     BallOnRoof,
@@ -2692,6 +2693,26 @@ fn apply_action(
                     let core = CarCore::grounded(phys, 100.0);
                     arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::SeedHeldJumps => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let our_cars = ours.snapshot(i as u32)?.cars;
+                for (c, &our_state) in our_cars.iter().enumerate().take(scenario.cars.len()) {
+                    let jump_ticks = rng.below(24) as u32;
+                    let mut up = *arena.get_car_state(c);
+                    up.has_jumped = true;
+                    up.is_jumping = true;
+                    up.jump_hold_broken = false;
+                    up.jump_ticks = jump_ticks;
+                    let mut our = our_state;
+                    our.has_jumped = true;
+                    our.is_jumping = true;
+                    our.jump_hold_broken = false;
+                    our.jump_ticks = jump_ticks;
+                    arena.seed_car_state(c, up);
+                    ours.set_car_state_full(i as u32, c as u32, &our)?;
                 }
             }
         }

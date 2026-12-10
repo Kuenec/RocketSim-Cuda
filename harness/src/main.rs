@@ -591,6 +591,26 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(supersonic_jumps);
 
+    let mut held_jump_states = base(
+        "soccar_2v2_held_jump_states".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    held_jump_states.arenas = 32;
+    held_jump_states.ticks = scale(3000);
+    held_jump_states.controls = ControlSource::SupersonicJumps;
+    held_jump_states.seed = 566;
+    held_jump_states.actions = (0..30)
+        .flat_map(|k| {
+            let start = scale(100) * k + 1;
+            [
+                (start, Action::CarsAtMaxSpeed),
+                (start + scale(10), Action::SeedHeldJumps),
+            ]
+        })
+        .collect();
+    out.push(held_jump_states);
+
     let mut mesh_first_seeds = base(
         "soccar_2v2_mesh_first_seeds".into(),
         GameMode::Soccar,
