@@ -39,7 +39,7 @@ RS_HDI float convergence_residual(float delta_impulse, float jac_diag_ab_inv) {
 
 RS_HDI float bullet_dot(Vec3A a, Vec3A b) {
   Vec3A r = a * b;
-  return r.x + (r.y + r.z);
+  return (r.x + r.y) + r.z;
 }
 
 struct SolverBody {

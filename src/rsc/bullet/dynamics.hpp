@@ -191,11 +191,18 @@ RS_HDI void solver_setup(World &w, SolverScratch &sc, float time_step) {
   w.a->num_active = 0;
   for (int i = 0; i < sc.num_specials; ++i) {
     SpecialAccumulator acc = sc.specials[i];
-    float n = static_cast<float>(acc.count);
-    Vec3A mean_normal = (acc.total_normal / n).normalize_or_zero();
-    float mean_lever_len = acc.total_lever_len / n;
-    float mean_friction = acc.total_friction / n;
-    float mean_restitution = acc.total_restitution / n;
+    float inv_count = 1.0f / static_cast<float>(acc.count);
+    Vec3A mean_normal = acc.total_normal;
+    float mean_lever_len = acc.total_lever_len;
+    if (acc.count > 1) {
+      float l2 = mean_normal.length_squared();
+      mean_normal = l2 >= k_f32_epsilon * k_f32_epsilon
+                        ? mean_normal * (1.0f / sqrt_f32(l2))
+                        : Vec3A{1.0f, 0.0f, 0.0f};
+      mean_lever_len *= inv_count;
+    }
+    float mean_friction = inv_count * acc.total_friction;
+    float mean_restitution = inv_count * acc.total_restitution;
     const RigidBody &body = w.body(acc.obj_idx);
     int id_a = body.companion_id;
     int id_b = solver_fixed_body(sc);

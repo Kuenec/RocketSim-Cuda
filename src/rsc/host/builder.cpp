@@ -699,6 +699,19 @@ const Vec3A k_tile_hexagon_verts_bt[6] = {
 
 constexpr uint32_t k_hoops_net_face_count = 798;
 
+PlaneContactFrame soccar_plane_contact_frame(Vec3A axis_normal) {
+  if (axis_normal.z < -0.5f) {
+    return PlaneContactFrame::SoccarCeiling;
+  }
+  if (axis_normal.x > 0.5f) {
+    return PlaneContactFrame::SoccarPosXNormal;
+  }
+  if (axis_normal.x < -0.5f) {
+    return PlaneContactFrame::SoccarNegXNormal;
+  }
+  return PlaneContactFrame::SoccarAxisAligned;
+}
+
 int total_cmp_f32(float a, float b) {
   int32_t ia = static_cast<int32_t>(f32_to_u32(a));
   int32_t ib = static_cast<int32_t>(f32_to_u32(b));
@@ -839,11 +852,18 @@ void HostStatic::build_statics(const MeshLibrary &library) {
     Aabb arena_aabb = arena::get_aabb(mode);
     auto add_plane = [&](Vec3A pos_uu, Vec3A normal, bool has_group,
                          uint8_t group) {
+      PlaneContactFrame contact_frame = PlaneContactFrame::None;
+      if (mode == GameMode::Soccar) {
+        if (abs_f32(normal.x) > 0.5f) {
+          pos_uu.z = arena::soccar_side_wall_origin_z_uu;
+        }
+        contact_frame = soccar_plane_contact_frame(normal);
+      }
       Vec3A pos_bt = pos_uu * uu_to_bt;
       Affine3A trans{Mat3A::identity(), pos_bt};
-      entries.push_back(
-          {Shape::make_plane(StaticPlaneShape::make(trans, normal)), pos_bt,
-           has_group, group, UserInfoType::None, 0});
+      entries.push_back({Shape::make_plane(StaticPlaneShape::make(
+                             trans, normal, contact_frame)),
+                         pos_bt, has_group, group, UserInfoType::None, 0});
     };
     bool is_dropshot = mode == GameMode::Dropshot;
     add_plane({0.0f, 0.0f, arena_aabb.min.z}, {0.0f, 0.0f, 1.0f}, is_dropshot,

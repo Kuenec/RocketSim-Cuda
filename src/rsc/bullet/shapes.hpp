@@ -87,11 +87,46 @@ struct CompoundShape {
   }
 };
 
+enum class PlaneContactFrame : uint8_t {
+  None,
+  SoccarAxisAligned,
+  SoccarCeiling,
+  SoccarPosXNormal,
+  SoccarNegXNormal
+};
+
+RS_HD Mat3A plane_contact_basis(PlaneContactFrame frame) {
+  switch (frame) {
+  case PlaneContactFrame::SoccarCeiling:
+    return Mat3A::from_cols(
+               {-1.0f, u32_to_f32(0xb3bbbd2eu), u32_to_f32(0xa809adecu)},
+               {u32_to_f32(0xb3bbbd2eu), 1.0f, u32_to_f32(0x33bbbd2eu)},
+               {u32_to_f32(0x9c000000u), u32_to_f32(0x33bbbd2eu), -1.0f})
+        .transpose();
+  case PlaneContactFrame::SoccarPosXNormal:
+    return Mat3A::from_cols({0.0f, 0.0f, 1.0f}, {0.0f, 1.0f, 0.0f},
+                            {-1.0f, 0.0f, 0.0f})
+        .transpose();
+  case PlaneContactFrame::SoccarNegXNormal:
+    return Mat3A::from_cols({u32_to_f32(0x34400000u), u32_to_f32(0x9cc00000u),
+                             u32_to_f32(0xbf7fffffu)},
+                            {u32_to_f32(0x2809adecu), 1.0f, 0.0f},
+                            {u32_to_f32(0x3f7fffffu), u32_to_f32(0xa809adebu),
+                             u32_to_f32(0x34400000u)})
+        .transpose();
+  case PlaneContactFrame::None:
+  case PlaneContactFrame::SoccarAxisAligned:
+    break;
+  }
+  return Mat3A::identity();
+}
+
 struct StaticPlaneShape {
   Vec3A plane_normal;
   bool is_single_axis;
   int single_axis_idx;
   bool single_axis_backwards;
+  PlaneContactFrame contact_frame;
   Aabb aabb_ident_cache;
   Aabb aabb_cache;
 
@@ -111,13 +146,14 @@ struct StaticPlaneShape {
     return {min, max};
   }
 
-  RS_HD static StaticPlaneShape make(const Affine3A &world_trans,
-                                     Vec3A normal) {
+  RS_HD static StaticPlaneShape make(const Affine3A &world_trans, Vec3A normal,
+                                     PlaneContactFrame contact_frame) {
     BVec3 sig = normal.abs().cmpge(Vec3A::splat(k_f32_epsilon));
     int count = static_cast<int>(sig.x) + static_cast<int>(sig.y) +
                 static_cast<int>(sig.z);
     StaticPlaneShape s;
     s.plane_normal = normal;
+    s.contact_frame = contact_frame;
     if (count == 1) {
       int axis = normal.abs().max_position();
       s.is_single_axis = true;

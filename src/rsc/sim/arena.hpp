@@ -628,6 +628,7 @@ RS_HD RigidBody &front_item_quantize_motion(Arena &a, World &w, StepScratch &sc,
 RS_HD void front_item_finish(Arena &a, World &w, uint32_t item, RigidBody &rb) {
   using namespace consts;
   if (item == a.num_cars) {
+    rb.update_inertia_tensor();
     a.ball.state.phys.vel = rb.lin_vel * bt_to_uu;
     a.ball.state.phys.ang_vel = rb.ang_vel;
     return;

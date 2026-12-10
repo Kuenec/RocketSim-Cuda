@@ -138,13 +138,26 @@ RS_HD void ball_finish_physics_tick(Ball &ball, const RigidBody &rb) {
   ball.state.tick_count_since_kickoff += 1;
 }
 
+RS_HD Vec3A ue3_safe_normal(Vec3A v) {
+  float len_sq = v.length_squared();
+  if (len_sq == 1.0f) {
+    return v;
+  }
+  if (len_sq < 1e-8f) {
+    return Vec3A::zero();
+  }
+  return v * (1.0f / sqrt_f32(len_sq));
+}
+
 RS_HDI void ball_on_hit(Ball &ball, Car &car, GameMode mode,
                         const MutatorConfig &mut, uint64_t tick_count,
                         RigidBody &rb, const StaticWorldData &world) {
   using namespace consts;
   BallState &s = ball.state;
   Vec3A car_forward = rotator_forward(world, car.state.phys.rot_mat.x_axis);
-  Vec3A rel_pos = s.phys.pos - car.state.phys.pos;
+  Vec3A rel_pos =
+      quant::quantize_position(s.phys.pos, quantize::pos_scale) -
+      quant::quantize_position(car.state.phys.pos, quantize::pos_scale);
   Vec3A rel_vel = s.phys.vel - car.state.phys.vel;
   float rel_speed =
       min_f32_c(rel_vel.length(), ball::car_hit_impulse::max_delta_vel_uu);
@@ -157,10 +170,12 @@ RS_HDI void ball_on_hit(Ball &ball, Car &car, GameMode mode,
             ball::car_hit_impulse::z_scale_hoops_normal_z_thresh;
     float z_scale = extra_z_scale ? ball::car_hit_impulse::z_scale_hoops_ground
                                   : ball::car_hit_impulse::z_scale_normal;
-    Vec3A hit_dir = (rel_pos * Vec3A{1.0f, 1.0f, z_scale}).normalize_or_zero();
+    Vec3A hit_dir = ue3_safe_normal(rel_pos);
+    hit_dir.z *= z_scale;
+    hit_dir = ue3_safe_normal(hit_dir);
     constexpr float adjust = 1.0f - ball::car_hit_impulse::forward_scale;
     Vec3A forward_adjustment = car_forward * hit_dir.dot(car_forward) * adjust;
-    hit_dir = (hit_dir - forward_adjustment).normalize_or_zero();
+    hit_dir = ue3_safe_normal(hit_dir - forward_adjustment);
     Vec3A added =
         hit_dir * rel_speed *
         curves::ball_car_extra_impulse_factor().get_output(rel_speed) *

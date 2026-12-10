@@ -31,6 +31,37 @@ RS_HD Vec3A wrapper_supporting_vertex(const World &w, const BodyWrapper &bw,
   return w.convex_of(bw.obj->shape).support(vec);
 }
 
+struct SpherePlaneContact {
+  Vec3A normal;
+  Vec3A world;
+  float distance;
+};
+
+RS_HD SpherePlaneContact sphere_contact_in_plane_frame(
+    const BodyWrapper &convex, const Mat3A &plane_basis, Vec3A origin) {
+  float radius = convex.obj->shape.sphere.radius;
+  const Mat3A &basis = convex.world_trans.matrix3;
+  Vec3A ball_pos = convex.world_trans.translation;
+  Vec3A inward_normal = plane_basis.z_axis;
+  Vec3A dir_local = basis.transpose_mul_vec3a(-inward_normal);
+  float dir_len_sq = (dir_local.x * dir_local.x + dir_local.y * dir_local.y) +
+                     dir_local.z * dir_local.z;
+  float inv_sqrt3 = 1.0f / sqrt_f32(3.0f);
+  Vec3A dir_unit = dir_len_sq >= 1.4210855e-14f
+                       ? dir_local * (1.0f / sqrt_f32(dir_len_sq))
+                       : Vec3A::splat(-inv_sqrt3);
+  Vec3A vtx_local = dir_unit * radius;
+  Mat3A into_plane =
+      Mat3A::from_cols(plane_basis.transpose_mul_vec3a(basis.x_axis),
+                       plane_basis.transpose_mul_vec3a(basis.y_axis),
+                       plane_basis.transpose_mul_vec3a(basis.z_axis));
+  Vec3A offset = plane_basis.transpose_mul_vec3a(ball_pos) +
+                 plane_basis.transpose_mul_vec3a(-origin);
+  Vec3A in_plane = into_plane * vtx_local + offset;
+  Vec3A world = plane_basis * in_plane.with_z(0.0f) + origin;
+  return {inward_normal, world, in_plane.z};
+}
+
 template <typename Callback>
 RS_HD bool convex_plane_after_gate(const World &w, const BodyWrapper &convex,
                                    const RigidBody &plane_obj,
@@ -39,6 +70,20 @@ RS_HD bool convex_plane_after_gate(const World &w, const BodyWrapper &convex,
                                    PersistentManifold &out) {
   Vec3A plane_normal = plane.plane_normal;
   const Affine3A &plane_trans = plane_obj.world_trans;
+  if (plane.contact_frame != PlaneContactFrame::None &&
+      convex.obj->shape.kind == ShapeKind::Sphere) {
+    SpherePlaneContact contact = sphere_contact_in_plane_frame(
+        convex, plane_contact_basis(plane.contact_frame),
+        plane_trans.translation);
+    PersistentManifold m = PersistentManifold::make(*convex.obj, plane_obj);
+    if (contact.distance < m.contact_breaking_threshold) {
+      m.add_contact_point(*convex.obj, plane_obj, contact.normal, contact.world,
+                          contact.distance, -1, callback);
+      m.refresh_contact_points(*convex.obj, plane_obj);
+      out = m;
+      return true;
+    }
+  }
   Mat3A plane_in_convex = convex.world_trans.matrix3.transpose();
   Affine3A convex_in_plane{convex.world_trans.matrix3,
                            convex.world_trans.translation -
@@ -109,6 +154,90 @@ RS_HDN bool convex_convex(const World &w, const BodyWrapper &a,
   return true;
 }
 
+struct BallCarGjkContact {
+  Vec3A normal;
+  Vec3A point_on_ball;
+  float distance;
+};
+
+RS_HDN bool ball_car_gjk_contact(const BoxShape &box_shape,
+                                 const Affine3A &box_trans,
+                                 const SphereShape &sphere_shape,
+                                 const Affine3A &sphere_trans,
+                                 float maximum_distance_squared,
+                                 BallCarGjkContact &out) {
+  constexpr float rel_error2 = 1.0e-6f;
+  constexpr int max_iterations = 1000;
+  Vec3A position_offset =
+      (box_trans.translation + sphere_trans.translation) * 0.5f;
+  Affine3A trans_a{box_trans.matrix3, box_trans.translation - position_offset};
+  Vec3A q_world = sphere_trans.translation - position_offset;
+  float margin_b = sphere_shape.radius;
+  float combined_margin = box_shape.margin + margin_b;
+  ConvexShape box = box_shape.convex();
+  VoronoiSimplexSolver simplex;
+  simplex.init();
+  Vec3A axis{0.0f, 1.0f, 0.0f};
+  float squared_distance = 1.0e30f;
+  int iterations = 0;
+  for (;;) {
+    Vec3A axis_in_a = trans_a.matrix3.transpose_mul_vec3a(-axis);
+    Vec3A p_in_a = box.support_without_margin(axis_in_a);
+    Vec3A p_world = trans_a.transform_point3a(p_in_a);
+    Vec3A wv = p_world - q_world;
+    float delta = axis.dot(wv);
+    if (delta > 0.0f &&
+        delta * delta > squared_distance * maximum_distance_squared) {
+      break;
+    }
+    if (simplex.in_simplex(wv)) {
+      break;
+    }
+    float f0 = squared_distance - delta;
+    if (f0 <= squared_distance * rel_error2) {
+      break;
+    }
+    simplex.add_vertex(wv, p_world, q_world);
+    Vec3A new_axis = Vec3A::zero();
+    if (!simplex.closest(new_axis)) {
+      break;
+    }
+    if (new_axis.length_squared() < rel_error2) {
+      axis = new_axis;
+      break;
+    }
+    float previous_squared_distance = squared_distance;
+    squared_distance = new_axis.length_squared();
+    if (previous_squared_distance - squared_distance <=
+        k_f32_epsilon * previous_squared_distance) {
+      break;
+    }
+    axis = new_axis;
+    iterations += 1;
+    if (iterations > max_iterations || simplex.full_simplex()) {
+      return false;
+    }
+  }
+  float len_sqr = axis.length_squared();
+  if (len_sqr <= 0.0001f) {
+    return false;
+  }
+  float inv_len = 1.0f / sqrt_f32(len_sqr);
+  float s = sqrt_f32(squared_distance);
+  if (s <= 0.0f) {
+    return false;
+  }
+  out.normal = axis * inv_len;
+  out.point_on_ball =
+      simplex.compute_points() + axis * (margin_b / s) + position_offset;
+  out.distance = (1.0f / inv_len) - combined_margin;
+  if ((box_trans.translation - sphere_trans.translation).dot(out.normal) <
+      0.0f) {
+    out.normal = -out.normal;
+  }
+  return true;
+}
+
 RS_HD void sphere_penetration(Vec3A box_extents, Vec3A sphere_from_local,
                               float &min_dist, Vec3A &normal) {
   min_dist = box_extents.x - sphere_from_local.x;
@@ -152,20 +281,24 @@ RS_HDN bool sphere_obb(const RigidBody &sphere_obj, const SphereShape &sphere,
   if (dist_sq > contact_dist * contact_dist) {
     return false;
   }
-  float dist;
-  if (dist_sq > k_f32_epsilon) {
-    dist = sqrt_f32(dist_sq);
-    delta /= dist;
-  } else {
-    sphere_penetration(box_extents, sphere_from_local, dist, delta);
-    dist *= -1.0f;
+  BallCarGjkContact contact;
+  if (!ball_car_gjk_contact(obb.child_shape, child_world, sphere, sphere_trans,
+                            contact_dist * contact_dist, contact)) {
+    float dist;
+    if (dist_sq > k_f32_epsilon) {
+      dist = sqrt_f32(dist_sq);
+      delta /= dist;
+    } else {
+      sphere_penetration(box_extents, sphere_from_local, dist, delta);
+      dist *= -1.0f;
+    }
+    Vec3A normal_on_box = child_world.matrix3 * delta;
+    contact.distance = dist - intersection_dist;
+    contact.normal = -normal_on_box;
+    contact.point_on_ball = sphere_trans.translation - normal_on_box * radius;
   }
-  Vec3A normal_on_box = child_world.matrix3 * delta;
-  float depth = dist - intersection_dist;
-  Vec3A normal_on_ball = -normal_on_box;
-  Vec3A point_on_ball = sphere_trans.translation - normal_on_box * radius;
-  m.add_contact_point(obb_obj, sphere_obj, normal_on_ball, point_on_ball, depth,
-                      -1, callback);
+  m.add_contact_point(obb_obj, sphere_obj, contact.normal,
+                      contact.point_on_ball, contact.distance, -1, callback);
   m.refresh_contact_points(obb_obj, sphere_obj);
   if (m.num_points == 0) {
     return false;
