@@ -45,6 +45,38 @@ RS_HD void arena_set_car_state(const ArenaStatic &st, Arena &a,
   car_reset_transient_contacts(a.cars[car_idx]);
 }
 
+RS_HD void arena_refresh_car_sticky_gate(const ArenaStatic &st, Arena &a,
+                                         uint32_t car_idx) {
+  World w = arena_world(st, a);
+  car_refresh_sticky_gate(a.cars[car_idx], w);
+}
+
+RS_HD void arena_refresh_car_contacts(const ArenaStatic &st, Arena &a,
+                                      uint32_t car_idx) {
+  World w = arena_world(st, a);
+  collision_update_aabbs(w);
+  car_refresh_contacts(a.cars[car_idx], w);
+}
+
+RS_HD void arena_refresh_car_contact_state(const ArenaStatic &st, Arena &a,
+                                           uint32_t car_idx) {
+  World w = arena_world(st, a);
+  collision_update_aabbs(w);
+  car_refresh_contact_state(a.cars[car_idx], w);
+}
+
+RS_HD void arena_respawn_car(const ArenaStatic &st, Arena &a,
+                             uint32_t car_idx) {
+  World w = arena_world(st, a);
+  Car &car = a.cars[car_idx];
+  car_respawn(car, w.dyn_body(car.rigid_body_idx), a.rng, st.mode,
+              a.mutators.car_spawn_boost_amount);
+}
+
+RS_HD void arena_demolish_car(Arena &a, uint32_t car_idx) {
+  car_demolish(a.cars[car_idx], a.mutators.respawn_delay);
+}
+
 RS_HD void arena_set_tile_states(Arena &a, const TileStates &tiles) {
   a.tiles = tiles;
   a.has_tiles = true;
@@ -308,7 +340,14 @@ enum class ArenaOpKind : uint8_t {
   SleepBall,
   WakeBall,
   SetBodyState,
-  SetContactManifold
+  SetContactManifold,
+  ClearManifolds,
+  ResetCarTransientContacts,
+  RefreshCarStickyGate,
+  RefreshCarContacts,
+  RefreshCarContactState,
+  RespawnCar,
+  DemolishCar
 };
 
 struct ArenaOp {
@@ -445,6 +484,27 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     break;
   case ArenaOpKind::SetContactManifold:
     arena_set_contact_manifold(st, a, op.manifold);
+    break;
+  case ArenaOpKind::ClearManifolds:
+    dispatcher_clear(a.phys);
+    break;
+  case ArenaOpKind::ResetCarTransientContacts:
+    car_reset_transient_contacts(a.cars[op.index]);
+    break;
+  case ArenaOpKind::RefreshCarStickyGate:
+    arena_refresh_car_sticky_gate(st, a, op.index);
+    break;
+  case ArenaOpKind::RefreshCarContacts:
+    arena_refresh_car_contacts(st, a, op.index);
+    break;
+  case ArenaOpKind::RefreshCarContactState:
+    arena_refresh_car_contact_state(st, a, op.index);
+    break;
+  case ArenaOpKind::RespawnCar:
+    arena_respawn_car(st, a, op.index);
+    break;
+  case ArenaOpKind::DemolishCar:
+    arena_demolish_car(a, op.index);
     break;
   }
 }

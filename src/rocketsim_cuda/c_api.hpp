@@ -115,6 +115,17 @@ int rsc_batch_set_car_state(RscBatch *batch, uint32_t arena, uint32_t car,
                             const rocketsim_cuda::CarCore *core);
 int rsc_batch_set_car_state_full(RscBatch *batch, uint32_t arena, uint32_t car,
                                  const rocketsim_cuda::CarState *state);
+int rsc_batch_reset_car_transient_contacts(RscBatch *batch, uint32_t arena,
+                                           uint32_t car);
+int rsc_batch_refresh_car_sticky_gate(RscBatch *batch, uint32_t arena,
+                                      uint32_t car);
+int rsc_batch_refresh_car_contacts(RscBatch *batch, uint32_t arena,
+                                   uint32_t car);
+int rsc_batch_refresh_car_contact_state(RscBatch *batch, uint32_t arena,
+                                        uint32_t car);
+int rsc_batch_respawn_car(RscBatch *batch, uint32_t arena, uint32_t car);
+int rsc_batch_demolish_car(RscBatch *batch, uint32_t arena, uint32_t car);
+int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena);
 int rsc_batch_set_ball_state(RscBatch *batch, uint32_t arena,
                              const rocketsim_cuda::BallState *state);
 int rsc_batch_sleep_ball(RscBatch *batch, uint32_t arena);

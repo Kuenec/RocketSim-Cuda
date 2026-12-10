@@ -336,6 +336,10 @@ RS_HD rsc::CarBodyConfig to_internal(const CarBodyConfig &c) {
   r.front_wheels = to_internal(c.front_wheels);
   r.back_wheels = to_internal(c.back_wheels);
   r.three_wheels = c.three_wheels;
+  r.has_preset = c.has_preset;
+  r.preset = static_cast<rsc::CarBodyPreset>(static_cast<uint8_t>(c.preset));
+  r.has_respawn_height = c.has_respawn_height;
+  r.respawn_height_uu = c.respawn_height_uu;
   r.dodge_deadzone = c.dodge_deadzone;
   r.steer_angle_curve = curve_to_internal(c.steer_angle_curve);
   r.powerslide_steer_angle_curve =
@@ -350,6 +354,10 @@ RS_HD CarBodyConfig to_public(const rsc::CarBodyConfig &r) {
   c.front_wheels = to_public(r.front_wheels);
   c.back_wheels = to_public(r.back_wheels);
   c.three_wheels = r.three_wheels;
+  c.has_preset = r.has_preset;
+  c.preset = static_cast<CarBody>(static_cast<uint8_t>(r.preset));
+  c.has_respawn_height = r.has_respawn_height;
+  c.respawn_height_uu = r.respawn_height_uu;
   c.dodge_deadzone = r.dodge_deadzone;
   curve_to_public(r.steer_angle_curve, c.steer_angle_curve);
   curve_to_public(r.powerslide_steer_angle_curve,

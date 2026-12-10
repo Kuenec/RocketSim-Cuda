@@ -381,6 +381,39 @@ int rsc_batch_set_car_state_full(RscBatch *batch, uint32_t arena, uint32_t car,
   return guarded([&] { batch->batch->set_car_state_full(arena, car, *state); });
 }
 
+int rsc_batch_reset_car_transient_contacts(RscBatch *batch, uint32_t arena,
+                                           uint32_t car) {
+  return guarded(
+      [&] { batch->batch->reset_car_transient_contacts(arena, car); });
+}
+
+int rsc_batch_refresh_car_sticky_gate(RscBatch *batch, uint32_t arena,
+                                      uint32_t car) {
+  return guarded([&] { batch->batch->refresh_car_sticky_gate(arena, car); });
+}
+
+int rsc_batch_refresh_car_contacts(RscBatch *batch, uint32_t arena,
+                                   uint32_t car) {
+  return guarded([&] { batch->batch->refresh_car_contacts(arena, car); });
+}
+
+int rsc_batch_refresh_car_contact_state(RscBatch *batch, uint32_t arena,
+                                        uint32_t car) {
+  return guarded([&] { batch->batch->refresh_car_contact_state(arena, car); });
+}
+
+int rsc_batch_respawn_car(RscBatch *batch, uint32_t arena, uint32_t car) {
+  return guarded([&] { batch->batch->respawn_car(arena, car); });
+}
+
+int rsc_batch_demolish_car(RscBatch *batch, uint32_t arena, uint32_t car) {
+  return guarded([&] { batch->batch->demolish_car(arena, car); });
+}
+
+int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena) {
+  return guarded([&] { batch->batch->clear_persistent_manifolds(arena); });
+}
+
 int rsc_batch_set_ball_state(RscBatch *batch, uint32_t arena,
                              const BallState *state) {
   return guarded([&] { batch->batch->set_ball_state(arena, *state); });

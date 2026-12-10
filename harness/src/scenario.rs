@@ -110,6 +110,7 @@ pub enum Action {
     KickoffMaskedRng,
     CarsCollide,
     CarsOnRoof,
+    CarOps,
     SnapshotRoundTrip,
     CrossBatchCopy,
     CrossBackendCopy,
@@ -643,6 +644,10 @@ pub struct Outcome {
     pub coverage: Coverage,
 }
 
+fn respawn_height_uu(car_index: usize) -> Option<f32> {
+    (car_index % 2 == 1).then_some(40.0 + 7.5 * car_index as f32)
+}
+
 fn batch_desc(
     scenario: &Scenario,
     backend: &Backend,
@@ -651,10 +656,15 @@ fn batch_desc(
     let mut mutators = MutatorConfig::new(scenario.game_mode);
     mutators.demo_mode = scenario.demo_mode;
     let mut cars = Vec::new();
-    for &(team, body) in &scenario.cars {
+    for (index, &(team, body)) in scenario.cars.iter().enumerate() {
+        let mut config = ffi::car_body_config(body as u8)?;
+        if let Some(height_uu) = respawn_height_uu(index) {
+            config.has_respawn_height = true;
+            config.respawn_height_uu = height_uu;
+        }
         cars.push(ffi::CarSpec {
             team: team as u8,
-            config: ffi::car_body_config(body as u8)?,
+            config,
         });
     }
     Ok(ffi::BatchDesc {
@@ -690,8 +700,12 @@ pub fn run(
                 .with_mutators(mutators)
                 .with_rng_seed(seed);
             let mut arena = Arena::new_with_config(config);
-            for &(team, body) in &scenario.cars {
-                arena.add_car(team, BODIES[body]);
+            for (index, &(team, body)) in scenario.cars.iter().enumerate() {
+                let config = match respawn_height_uu(index) {
+                    Some(height_uu) => BODIES[body].with_respawn_height_uu(height_uu),
+                    None => BODIES[body],
+                };
+                arena.add_car(team, config);
             }
             arena
         })
@@ -1144,7 +1158,7 @@ fn apply_action(
                         boost,
                         ..CarCore::DEFAULT
                     };
-                    arena.set_car_state(c, core);
+                    arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
                 }
             }
@@ -1165,7 +1179,7 @@ fn apply_action(
             for (i, arena) in upstream.iter_mut().enumerate() {
                 let src = (i + 1) % n;
                 for c in 0..scenario.cars.len() {
-                    arena.set_car_state_full(c, up_states[src][c]);
+                    arena.seed_car_state(c, up_states[src][c]);
                     ours.set_car_state_full(i as u32, c as u32, &our_states[src][c])?;
                 }
             }
@@ -1270,7 +1284,7 @@ fn apply_action(
                         },
                         ..CarCore::DEFAULT
                     };
-                    arena.set_car_state(c, core);
+                    arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
                 }
             }
@@ -1295,8 +1309,52 @@ fn apply_action(
                         boost: 30.0,
                         ..CarCore::DEFAULT
                     };
-                    arena.set_car_state(c, core);
+                    arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::CarOps => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let a = i as u32;
+                for c in 0..scenario.cars.len() {
+                    let car = c as u32;
+                    match rng.below(7) {
+                        0 => {
+                            arena.refresh_car_contacts(c);
+                            ours.refresh_car_contacts(a, car)?;
+                        }
+                        1 => {
+                            arena.refresh_car_sticky_gate(c);
+                            ours.refresh_car_sticky_gate(a, car)?;
+                        }
+                        2 => {
+                            arena.refresh_car_contact_state(c);
+                            ours.refresh_car_contact_state(a, car)?;
+                        }
+                        3 => {
+                            arena.reset_car_transient_contacts(c);
+                            ours.reset_car_transient_contacts(a, car)?;
+                        }
+                        4 => {
+                            arena.demolish_car(c);
+                            ours.demolish_car(a, car)?;
+                        }
+                        5 => {
+                            arena.demolish_car(c);
+                            ours.demolish_car(a, car)?;
+                            arena.respawn_car(c);
+                            ours.respawn_car(a, car)?;
+                        }
+                        _ => {
+                            arena.respawn_car(c);
+                            ours.respawn_car(a, car)?;
+                        }
+                    }
+                }
+                if rng.below(2) == 0 {
+                    arena.clear_persistent_manifolds();
+                    ours.clear_persistent_manifolds(a)?;
                 }
             }
         }
@@ -1416,7 +1474,7 @@ fn apply_action(
                     phys,
                     ..CarCore::DEFAULT
                 };
-                arena.set_car_state(0, core);
+                arena.place_car(0, core);
                 ours.set_car_state(i as u32, 0, &ffi_core(&core))?;
             }
         }
@@ -1451,7 +1509,7 @@ fn apply_action(
                         phys,
                         ..CarCore::DEFAULT
                     };
-                    arena.set_car_state(c, core);
+                    arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
                 }
             }

@@ -33,15 +33,29 @@ struct WheelPairConfig {
   Vec3A connection_point_offset;
 };
 
+enum class CarBodyPreset : uint8_t {
+  Octane,
+  Dominus,
+  Plank,
+  Breakout,
+  Hybrid,
+  Merc,
+  Psyclops
+};
+
 struct CarBodyConfig {
   Vec3A hitbox_size;
   Vec3A hitbox_pos_offset;
   WheelPairConfig front_wheels;
   WheelPairConfig back_wheels;
   bool three_wheels;
+  bool has_preset;
+  CarBodyPreset preset;
+  bool has_respawn_height;
   float dodge_deadzone;
   LinearPieceCurve<6> steer_angle_curve;
   LinearPieceCurve<2> powerslide_steer_angle_curve;
+  float respawn_height_uu;
 
   RS_HD float wheel_ray_min_hit_dist_sq() const {
     float d = (hitbox_size.z * 0.5f - 2.25f) * consts::uu_to_bt;
@@ -327,6 +341,11 @@ RS_HD void car_reset_transient_contacts(Car &car) {
   car.state.cache.world_contact_normal = Vec3A::zero();
 }
 
+RS_HD void car_demolish(Car &car, float respawn_delay) {
+  car.state.is_demoed = true;
+  car.state.demo_respawn_timer = respawn_delay + consts::tick_time;
+}
+
 RS_HD void car_respawn(Car &car, RigidBody &rb, Rng &rng, GameMode mode,
                        float boost_amount) {
   const CarSpawnPos *locs;
@@ -334,11 +353,13 @@ RS_HD void car_respawn(Car &car, RigidBody &rb, Rng &rng, GameMode mode,
   uint64_t idx = rng.usize_below(static_cast<uint64_t>(n));
   CarSpawnPos sp = locs[idx];
   float yaw = sp.yaw_ang + (car.info.team == Team::Blue ? 0.0f : k_pi);
-  PhysState phys{
-      {sp.x, sp.y * -team_y_dir(car.info.team), consts::car::spawn::respawn_z},
-      mat3a_from_euler_zyx(yaw, 0.0f, 0.0f),
-      Vec3A::zero(),
-      Vec3A::zero()};
+  float respawn_z = car.state.is_demoed && car.info.config.has_respawn_height
+                        ? car.info.config.respawn_height_uu
+                        : consts::car::spawn::respawn_z;
+  PhysState phys{{sp.x, sp.y * -team_y_dir(car.info.team), respawn_z},
+                 mat3a_from_euler_zyx(yaw, 0.0f, 0.0f),
+                 Vec3A::zero(),
+                 Vec3A::zero()};
   CarState ns = car_state_from_core(car_core_grounded(phys, boost_amount));
   ns.cache.is_on_ground = true;
   car_set_state(car, rb, ns);
@@ -407,6 +428,55 @@ RS_HD void car_update_contact_state(Car &car, const World &w) {
     contacts.add(car_update_wheel_contact_state(car, w, i));
   }
   contacts.store(car);
+}
+
+RS_HD void car_refresh_sticky_gate(Car &car, const World &w) {
+  car.sticky_gate_prev = car.vehicle.refresh_wheel_contacts(
+      w, w.body(car.rigid_body_idx), consts::tick_time);
+  car.state.cache.world_wheels_prev =
+      static_cast<uint8_t>(car.vehicle.num_world_contacts());
+}
+
+RS_HD void car_refresh_contacts(Car &car, const World &w) {
+  if (car.state.is_demoed) {
+    car_reset_transient_contacts(car);
+    return;
+  }
+  car.vehicle.refresh_wheel_contacts(w, w.body(car.rigid_body_idx),
+                                     consts::tick_time);
+  car_update_contact_state(car, w);
+  car.state.cache.has_world_contact_normal = false;
+  car.state.cache.world_contact_normal = Vec3A::zero();
+}
+
+RS_HD void car_refresh_contact_state(Car &car, const World &w) {
+  CarCache &cache = car.state.cache;
+  VehicleHit hits[k_num_wheels];
+  if (car.state.is_demoed) {
+    for (int i = 0; i < k_num_wheels; ++i) {
+      hits[i].valid = false;
+    }
+  } else {
+    car.vehicle.cast_wheel_rays(w, hits);
+  }
+  const Affine3A &trans = w.body(car.rigid_body_idx).world_trans;
+  for (int i = 0; i < k_num_wheels; ++i) {
+    const WheelInfo &wheel = car.vehicle.wheels[i];
+    cache.wheel_has_contact[i] = hits[i].valid;
+    if (!hits[i].valid) {
+      cache.wheels_with_contact[i] = {Vec3A::zero(), Vec3A::zero(), 0.0f,
+                                      UserInfoType::None};
+      continue;
+    }
+    Vec3A source;
+    Vec3A target;
+    wheel.ray_endpoints(trans, source, target);
+    cache.wheels_with_contact[i] = {
+        hits[i].point * consts::bt_to_uu, hits[i].normal,
+        (source - hits[i].point).length() / wheel.real_ray_length,
+        w.body(hits[i].body_idx).user_idx};
+  }
+  cache.is_on_ground = car.state.num_wheels_in_contact() >= 3;
 }
 
 RS_HD void car_update_wheels(Car &car, RigidBody &rb, float forward_speed_uu,

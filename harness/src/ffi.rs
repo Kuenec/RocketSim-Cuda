@@ -237,6 +237,10 @@ pub struct CarBodyConfig {
     pub dodge_deadzone: f32,
     pub steer_angle_curve: [CurvePoint; 6],
     pub powerslide_steer_angle_curve: [CurvePoint; 2],
+    pub has_preset: bool,
+    pub preset: u8,
+    pub has_respawn_height: bool,
+    pub respawn_height_uu: f32,
 }
 
 #[repr(C)]
@@ -556,6 +560,13 @@ unsafe extern "C" {
         car: u32,
         state: *const CarState,
     ) -> i32;
+    fn rsc_batch_reset_car_transient_contacts(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
+    fn rsc_batch_refresh_car_sticky_gate(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
+    fn rsc_batch_refresh_car_contacts(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
+    fn rsc_batch_refresh_car_contact_state(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
+    fn rsc_batch_respawn_car(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
+    fn rsc_batch_demolish_car(batch: *mut RscBatch, arena: u32, car: u32) -> i32;
+    fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
     fn rsc_batch_sleep_ball(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_wake_ball(batch: *mut RscBatch, arena: u32) -> i32;
@@ -1193,6 +1204,55 @@ impl Batch {
         check(
             unsafe { rsc_batch_set_car_state_full(self.0, arena, car, state) },
             "rsc_batch_set_car_state_full",
+        )
+    }
+
+    pub fn reset_car_transient_contacts(&mut self, arena: u32, car: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_reset_car_transient_contacts(self.0, arena, car) },
+            "rsc_batch_reset_car_transient_contacts",
+        )
+    }
+
+    pub fn refresh_car_sticky_gate(&mut self, arena: u32, car: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_refresh_car_sticky_gate(self.0, arena, car) },
+            "rsc_batch_refresh_car_sticky_gate",
+        )
+    }
+
+    pub fn refresh_car_contacts(&mut self, arena: u32, car: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_refresh_car_contacts(self.0, arena, car) },
+            "rsc_batch_refresh_car_contacts",
+        )
+    }
+
+    pub fn refresh_car_contact_state(&mut self, arena: u32, car: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_refresh_car_contact_state(self.0, arena, car) },
+            "rsc_batch_refresh_car_contact_state",
+        )
+    }
+
+    pub fn respawn_car(&mut self, arena: u32, car: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_respawn_car(self.0, arena, car) },
+            "rsc_batch_respawn_car",
+        )
+    }
+
+    pub fn demolish_car(&mut self, arena: u32, car: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_demolish_car(self.0, arena, car) },
+            "rsc_batch_demolish_car",
+        )
+    }
+
+    pub fn clear_persistent_manifolds(&mut self, arena: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_clear_persistent_manifolds(self.0, arena) },
+            "rsc_batch_clear_persistent_manifolds",
         )
     }
 

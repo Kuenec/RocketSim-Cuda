@@ -687,6 +687,10 @@ CarBodyConfig car_body_preset(int idx) {
   c.front_wheels = {front_rads[idx], front_rest[idx], front_offsets[idx]};
   c.back_wheels = {back_rads[idx], back_rest[idx], back_offsets[idx]};
   c.three_wheels = idx == 6;
+  c.has_preset = true;
+  c.preset = static_cast<CarBodyPreset>(idx);
+  c.has_respawn_height = false;
+  c.respawn_height_uu = 0.0f;
   c.dodge_deadzone = 0.5f;
   if (idx == 2) {
     c.steer_angle_curve = consts::curves::plank_steer_angle_from_speed();

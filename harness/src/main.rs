@@ -225,6 +225,8 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         (scale(18000), Action::BallIntoGoal),
         (scale(19000), Action::SnapshotRoundTrip),
         (scale(6000), Action::KickoffMaskedSeeded),
+        (scale(8000), Action::CarOps),
+        (scale(16000), Action::CarOps),
     ];
     out.push(long);
 
@@ -302,6 +304,9 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
                 (scale(300), Action::CarsCollide),
                 (scale(2000), Action::CarsCollide),
                 (scale(2200), Action::CarsOnRoof),
+                (scale(900), Action::CarOps),
+                (scale(2100), Action::CarOps),
+                (scale(2500), Action::CarOps),
             ];
             s.actions.push((scale(2700), Action::KickoffMaskedRng));
             if mode == GameMode::Dropshot {
@@ -481,6 +486,7 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
             (scale(600), Action::PhysicsEdit),
             (scale(1000), Action::CarsCollide),
             (scale(1500), Action::PhysicsEdit),
+            (scale(1700), Action::CarOps),
             (scale(2000), Action::CarsCollide),
             (scale(2400), Action::KickoffSeeded),
         ];

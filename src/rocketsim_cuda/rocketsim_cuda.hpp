@@ -188,6 +188,10 @@ struct CarBodyConfig {
   float dodge_deadzone;
   CurvePoint steer_angle_curve[6];
   CurvePoint powerslide_steer_angle_curve[2];
+  bool has_preset;
+  CarBody preset;
+  bool has_respawn_height;
+  float respawn_height_uu;
 };
 
 struct CarInfo {
@@ -530,6 +534,13 @@ public:
 
   void set_car_state(uint32_t arena, uint32_t car, const CarCore &core);
   void set_car_state_full(uint32_t arena, uint32_t car, const CarState &state);
+  void reset_car_transient_contacts(uint32_t arena, uint32_t car);
+  void refresh_car_sticky_gate(uint32_t arena, uint32_t car);
+  void refresh_car_contacts(uint32_t arena, uint32_t car);
+  void refresh_car_contact_state(uint32_t arena, uint32_t car);
+  void respawn_car(uint32_t arena, uint32_t car);
+  void demolish_car(uint32_t arena, uint32_t car);
+  void clear_persistent_manifolds(uint32_t arena);
   void set_ball_state(uint32_t arena, const BallState &state);
   void sleep_ball(uint32_t arena);
   void wake_ball(uint32_t arena);

@@ -19,6 +19,9 @@ const GAME_MODE_NAMES: [&str; 6] = [
     "Dropshot",
     "TheVoid",
 ];
+const CAR_BODY_PRESET_NAMES: [&str; 7] = [
+    "Octane", "Dominus", "Plank", "Breakout", "Hybrid", "Merc", "Psyclops",
+];
 const TILE_NAMES: [&str; 3] = ["Full", "Damaged", "Broken"];
 const DEMO_MODE_NAMES: [&str; 3] = ["Normal", "OnContact", "Disabled"];
 
@@ -227,6 +230,19 @@ struct CarBodyConfig {
     dodge_deadzone: f32,
     steer_angle_curve: Vec<(f32, f32)>,
     powerslide_steer_angle_curve: Vec<(f32, f32)>,
+    preset: Option<Variant>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "unwrapped_height"
+    )]
+    respawn_height_uu: Option<f32>,
+}
+
+fn unwrapped_height<S: serde::Serializer>(height: &Option<f32>, s: S) -> Result<S::Ok, S::Error> {
+    match height {
+        Some(height_uu) => s.serialize_f32(*height_uu),
+        None => s.serialize_none(),
+    }
 }
 
 #[derive(Serialize)]
@@ -254,6 +270,10 @@ fn car_info(i: &ffi::CarInfo) -> CarInfo {
                 .iter()
                 .map(|p| (p.x, p.y))
                 .collect(),
+            preset: c
+                .has_preset
+                .then(|| Variant(CAR_BODY_PRESET_NAMES[c.preset as usize])),
+            respawn_height_uu: c.has_respawn_height.then_some(c.respawn_height_uu),
         },
     }
 }

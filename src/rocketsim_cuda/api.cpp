@@ -512,6 +512,14 @@ struct ArenaBatch::Impl {
     rsc::arena_apply_op(st->view(), host_arena(arena), op);
   }
 
+  void apply_car_op(uint32_t arena, uint32_t car, rsc::ArenaOpKind kind) {
+    check_car(car);
+    rsc::ArenaOp op{};
+    op.kind = kind;
+    op.index = car;
+    apply(arena, op);
+  }
+
   void read_raw(uint32_t arena, size_t offset, size_t size, void *dst) {
     check_arena(arena);
 #ifdef RSC_HAS_CUDA
@@ -1262,6 +1270,36 @@ void ArenaBatch::set_car_state_full(uint32_t arena, uint32_t car,
   op.kind = rsc::ArenaOpKind::SetCarFull;
   op.index = car;
   op.car = to_internal(state);
+  impl_->apply(arena, op);
+}
+
+void ArenaBatch::reset_car_transient_contacts(uint32_t arena, uint32_t car) {
+  impl_->apply_car_op(arena, car, rsc::ArenaOpKind::ResetCarTransientContacts);
+}
+
+void ArenaBatch::refresh_car_sticky_gate(uint32_t arena, uint32_t car) {
+  impl_->apply_car_op(arena, car, rsc::ArenaOpKind::RefreshCarStickyGate);
+}
+
+void ArenaBatch::refresh_car_contacts(uint32_t arena, uint32_t car) {
+  impl_->apply_car_op(arena, car, rsc::ArenaOpKind::RefreshCarContacts);
+}
+
+void ArenaBatch::refresh_car_contact_state(uint32_t arena, uint32_t car) {
+  impl_->apply_car_op(arena, car, rsc::ArenaOpKind::RefreshCarContactState);
+}
+
+void ArenaBatch::respawn_car(uint32_t arena, uint32_t car) {
+  impl_->apply_car_op(arena, car, rsc::ArenaOpKind::RespawnCar);
+}
+
+void ArenaBatch::demolish_car(uint32_t arena, uint32_t car) {
+  impl_->apply_car_op(arena, car, rsc::ArenaOpKind::DemolishCar);
+}
+
+void ArenaBatch::clear_persistent_manifolds(uint32_t arena) {
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::ClearManifolds;
   impl_->apply(arena, op);
 }
 
