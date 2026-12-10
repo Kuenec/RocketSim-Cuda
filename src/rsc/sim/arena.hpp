@@ -488,8 +488,9 @@ RS_HD void arena_update_tile_flags(Arena &a) {
 
 RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
                              const Mat3A *tick_start_basis,
-                             const CarTickStart *tick_start, uint32_t car_1,
-                             uint32_t car_2, const ContactRecord &record) {
+                             const CarTickStart *tick_start, Epa2 &epa,
+                             uint32_t car_1, uint32_t car_2,
+                             const ContactRecord &record) {
   using namespace consts;
   for (int pass = 0; pass < 2; ++pass) {
     bool is_swapped = pass == 1;
@@ -527,7 +528,7 @@ RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
       continue;
     }
     bool bumper = bump::is_within_forward_cone(
-        as, attacker.info.config, vs, victim.info.config, false,
+        as.phys, attacker.info.config, vs.phys, victim.info.config, false,
         car::bump::yaw_limit_deg, car::bump::pitch_limit_deg);
     bool is_demo;
     switch (a.mutators.demo_mode) {
@@ -540,7 +541,7 @@ RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
     default:
       is_demo = bump::should_demolish(
           as, attacker.info.config, attacker_start_vel, vs, victim.info.config,
-          victim_start_vel, tick_time);
+          victim_start_vel, tick_time, epa);
       break;
     }
     if (is_demo && !a.mutators.enable_team_demos) {
@@ -1017,8 +1018,8 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
           arena_push_event(a, ArenaEventKind::CarHitBall, pa, 0, false,
                            contact_point, Vec3A::zero());
         } else if (ub == UserInfoType::Car) {
-          arena_on_car_car(a, st.world, sc.tick_start_basis, sc.tick_start, pa,
-                           pb, c);
+          arena_on_car_car(a, st.world, sc.tick_start_basis, sc.tick_start,
+                           sc.epa, pa, pb, c);
         } else {
           arena_push_event(a, ArenaEventKind::CarHitWorld, pa, 0, false,
                            c.pos_world_on_b * bt_to_uu, c.normal_world_on_b);

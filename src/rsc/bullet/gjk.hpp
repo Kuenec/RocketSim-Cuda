@@ -851,6 +851,13 @@ struct Epa2 {
   static constexpr int k_store_vertices = k_max_vertices + k_tetra_vertices;
   static constexpr int k_max_faces = k_max_vertices * 2;
 
+  struct ExpandFrame {
+    int16_t face_idx;
+    int16_t adj2;
+    int8_t edge2;
+    bool second;
+  };
+
   GjkSimplex result;
   Vec3A normal;
   float depth;
@@ -859,6 +866,7 @@ struct Epa2 {
   int next_sv;
   EpaList hull;
   EpaList stock;
+  ExpandFrame expand_frames[k_max_faces];
 
   RS_HD void init() {
     result = GjkSimplex{};
@@ -1008,13 +1016,6 @@ struct Epa2 {
     return minf;
   }
 
-  struct ExpandFrame {
-    int16_t face_idx;
-    int16_t adj2;
-    int8_t edge2;
-    bool second;
-  };
-
   RS_HD bool expand_enter(uint8_t pass, int w_index, int16_t face_idx, int edge,
                           int depth_level, EpaHorizon &horizon,
                           EpaStatus &status, ExpandFrame &frame, int16_t &child,
@@ -1064,7 +1065,7 @@ struct Epa2 {
 
   RS_HD bool expand(uint8_t pass, int w_index, int16_t face_idx, int edge,
                     EpaHorizon &horizon, EpaStatus &status, int depth_level) {
-    ExpandFrame frames[k_max_faces];
+    ExpandFrame *frames = expand_frames;
     int num_frames = 0;
     int16_t child = face_idx;
     int child_edge = edge;

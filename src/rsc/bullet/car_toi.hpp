@@ -54,12 +54,11 @@ RS_HD Vec3A car_toi_bounds_center(const CarToiBox &box, const Affine3A &trans) {
 RS_HD bool box_sweep_closest_points(const CarToiBox &shape_a,
                                     const Affine3A &trans_a,
                                     const CarToiBox &shape_b,
-                                    const Affine3A &trans_b,
+                                    const Affine3A &trans_b, Epa2 &epa,
                                     CarToiContact &contact) {
   GjkPairDetector detector;
   detector.init(shape_a.shape.margin, shape_b.shape.margin);
   CarToiGjkContact result{false, {}};
-  Epa2 epa;
   detector.get_closest_points(
       trans_a, trans_b, car_toi::k_maximum_distance_squared,
       shape_a.shape.convex(), shape_b.shape.convex(), epa, result);

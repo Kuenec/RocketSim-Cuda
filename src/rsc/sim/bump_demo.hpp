@@ -35,11 +35,11 @@ RS_HD int32_t cone_rotator_units(float y, float x) {
   return sat_f32_to_i32(round_ties_even(units + units + 0.5f)) >> 1;
 }
 
-RS_HD QuatAxes body_axes(const CarState &state) {
+RS_HD QuatAxes body_axes(const PhysState &phys) {
   constexpr int32_t quarter_turn = 0x4000;
-  Vec3A forward = state.phys.rot_mat.x_axis;
-  Vec3A right = state.phys.rot_mat.y_axis;
-  Vec3A up = state.phys.rot_mat.z_axis;
+  Vec3A forward = phys.rot_mat.x_axis;
+  Vec3A right = phys.rot_mat.y_axis;
+  Vec3A up = phys.rot_mat.z_axis;
   int32_t yaw = cone_rotator_units(forward.y, forward.x);
   float forward_xy = static_cast<float>(sqrt_f64(
       static_cast<double>(forward.y * forward.y + forward.x * forward.x)));
@@ -123,8 +123,8 @@ RS_HD Vec3A sweep_angular_velocity(const Mat3A &from, const Mat3A &to) {
   return {axis.x * angle, axis.y * angle, axis.z * angle};
 }
 
-RS_HD Vec3A forward_axis(const CarState &state) {
-  return body_axes(state).forward;
+RS_HD Vec3A forward_axis(const PhysState &phys) {
+  return body_axes(phys).forward;
 }
 
 RS_HD Vec3A hitbox_origin(Vec3A pos, const QuatAxes &axes, Vec3A offset) {
@@ -139,18 +139,18 @@ RS_HD float cone_angle_deg(Vec3A delta, Vec3A forward, Vec3A axis) {
   return game_acosf(clamp_f32(forward.dot(projected), -1.0f, 1.0f)) * 57.29578f;
 }
 
-RS_HD bool is_within_forward_cone(const CarState &attacker,
+RS_HD bool is_within_forward_cone(const PhysState &attacker,
                                   const CarBodyConfig &attacker_config,
-                                  const CarState &victim,
+                                  const PhysState &victim,
                                   const CarBodyConfig &victim_config,
                                   bool reverse, float max_yaw_deg,
                                   float max_pitch_deg) {
   QuatAxes attacker_axes = body_axes(attacker);
   QuatAxes victim_axes = body_axes(victim);
-  Vec3A attacker_origin = hitbox_origin(attacker.phys.pos, attacker_axes,
+  Vec3A attacker_origin = hitbox_origin(attacker.pos, attacker_axes,
                                         attacker_config.hitbox_pos_offset);
-  Vec3A victim_origin = hitbox_origin(victim.phys.pos, victim_axes,
-                                      victim_config.hitbox_pos_offset);
+  Vec3A victim_origin =
+      hitbox_origin(victim.pos, victim_axes, victim_config.hitbox_pos_offset);
   Vec3A delta = normalize_for_cone(victim_origin - attacker_origin);
   Vec3A forward = reverse ? -attacker_axes.forward : attacker_axes.forward;
   if (cone_angle_deg(delta, forward, attacker_axes.right) > max_pitch_deg) {
@@ -175,13 +175,12 @@ struct CarToiTransform {
   }
 };
 
-RS_HD CarToiTransform sweep_start(const CarState &state) {
-  const Mat3A &rot = state.phys.rot_mat;
+RS_HD CarToiTransform sweep_start(const PhysState &phys) {
+  const Mat3A &rot = phys.rot_mat;
   return {game_set_rotation_scalar_columns(
               game_get_rotation_scalar(rot.x_axis, rot.y_axis, rot.z_axis)),
-          {state.phys.pos.x * consts::uu_to_bt,
-           state.phys.pos.y * consts::uu_to_bt,
-           state.phys.pos.z * consts::uu_to_bt}};
+          {phys.pos.x * consts::uu_to_bt, phys.pos.y * consts::uu_to_bt,
+           phys.pos.z * consts::uu_to_bt}};
 }
 
 RS_HD CarToiTransform hitbox_transform(const CarToiTransform &transform,
@@ -217,14 +216,14 @@ struct CarSweep {
   Vec3A lin;
   Vec3A ang;
 
-  RS_HD static CarSweep make(const CarState &state, const CarBodyConfig &config,
+  RS_HD static CarSweep make(const PhysState &phys, const CarBodyConfig &config,
                              Vec3A vel, float tick_dt) {
     CarSweep sweep;
     sweep.box = hitbox_toi_box(config);
-    CarToiTransform start = sweep_start(state);
+    CarToiTransform start = sweep_start(phys);
     Vec3A lin{vel.x * consts::uu_to_bt, vel.y * consts::uu_to_bt,
               vel.z * consts::uu_to_bt};
-    Vec3A ang = state.phys.ang_vel;
+    Vec3A ang = phys.ang_vel;
     sweep.from = start.integrate({-lin.x, -lin.y, -lin.z},
                                  {-ang.x, -ang.y, -ang.z}, tick_dt);
     sweep.to = start.integrate(lin, ang, tick_dt);
@@ -236,11 +235,10 @@ struct CarSweep {
     return sweep;
   }
 
-  RS_HD void pose_at(float fraction, CarState &state) const {
-    state.phys.pos = {
-        interpolated_origin_axis(from.origin.x, to.origin.x, fraction),
-        interpolated_origin_axis(from.origin.y, to.origin.y, fraction),
-        interpolated_origin_axis(from.origin.z, to.origin.z, fraction)};
+  RS_HD void pose_at(float fraction, PhysState &phys) const {
+    phys.pos = {interpolated_origin_axis(from.origin.x, to.origin.x, fraction),
+                interpolated_origin_axis(from.origin.y, to.origin.y, fraction),
+                interpolated_origin_axis(from.origin.z, to.origin.z, fraction)};
     Quat rot = game_quat_normalize_scalar(
         sweep_slerp(game_get_rotation_scalar(from.basis.x_axis,
                                              from.basis.y_axis,
@@ -249,12 +247,12 @@ struct CarSweep {
                                              to.basis.z_axis),
                     fraction),
         1.0e-8f);
-    state.phys.rot_mat = game_set_rotation_scalar_columns(rot);
+    phys.rot_mat = game_set_rotation_scalar_columns(rot);
   }
 };
 
 RS_HD bool time_of_impact_fraction(const CarSweep &a, const CarSweep &b,
-                                   float &fraction) {
+                                   Epa2 &epa, float &fraction) {
   constexpr float allowed_penetration = 0.04f;
   constexpr float min_distance = 0.001f;
   constexpr uint32_t max_iterations = 64;
@@ -266,7 +264,7 @@ RS_HD bool time_of_impact_fraction(const CarSweep &a, const CarSweep &b,
   }
   CarToiContact contact;
   if (!box_sweep_closest_points(a.box, a.hitbox_from.affine(), b.box,
-                                b.hitbox_from.affine(), contact)) {
+                                b.hitbox_from.affine(), epa, contact)) {
     return false;
   }
   float distance = contact.distance + allowed_penetration;
@@ -287,7 +285,7 @@ RS_HD bool time_of_impact_fraction(const CarSweep &a, const CarSweep &b,
     }
     CarToiTransform ia = a.hitbox_from.integrate(a.lin, a.ang, fraction);
     CarToiTransform ib = b.hitbox_from.integrate(b.lin, b.ang, fraction);
-    if (!box_sweep_closest_points(a.box, ia.affine(), b.box, ib.affine(),
+    if (!box_sweep_closest_points(a.box, ia.affine(), b.box, ib.affine(), epa,
                                   contact)) {
       return false;
     }
@@ -301,14 +299,14 @@ RS_HD bool time_of_impact_fraction(const CarSweep &a, const CarSweep &b,
   return fraction < 1.0f;
 }
 
-RS_HD void get_time_of_impact_poses(CarState &a, const CarBodyConfig &ac,
-                                    Vec3A a_vel, CarState &b,
+RS_HD void get_time_of_impact_poses(PhysState &a, const CarBodyConfig &ac,
+                                    Vec3A a_vel, PhysState &b,
                                     const CarBodyConfig &bc, Vec3A b_vel,
-                                    float tick_time) {
+                                    float tick_time, Epa2 &epa) {
   CarSweep sweep_a = CarSweep::make(a, ac, a_vel, tick_time);
   CarSweep sweep_b = CarSweep::make(b, bc, b_vel, tick_time);
   float fraction;
-  if (!time_of_impact_fraction(sweep_a, sweep_b, fraction)) {
+  if (!time_of_impact_fraction(sweep_a, sweep_b, epa, fraction)) {
     return;
   }
   sweep_a.pose_at(fraction, a);
@@ -318,19 +316,19 @@ RS_HD void get_time_of_impact_poses(CarState &a, const CarBodyConfig &ac,
 RS_HD bool should_demolish(const CarState &attacker, const CarBodyConfig &ac,
                            Vec3A start_vel, const CarState &victim,
                            const CarBodyConfig &vc, Vec3A victim_start_vel,
-                           float tick_time) {
+                           float tick_time, Epa2 &epa) {
   using namespace consts::car;
   if (!attacker.is_supersonic) {
     return false;
   }
-  float forward_speed = start_vel.dot(forward_axis(attacker));
+  float forward_speed = start_vel.dot(forward_axis(attacker.phys));
   if (abs_f32(forward_speed) < supersonic::maintain_min_speed) {
     return false;
   }
-  CarState ap = attacker;
-  CarState vp = victim;
+  PhysState ap = attacker.phys;
+  PhysState vp = victim.phys;
   get_time_of_impact_poses(ap, ac, start_vel, vp, vc, victim_start_vel,
-                           tick_time);
+                           tick_time, epa);
   return is_within_forward_cone(ap, ac, vp, vc, forward_speed < 0.0f,
                                 demo::yaw_limit_deg, demo::pitch_limit_deg);
 }
