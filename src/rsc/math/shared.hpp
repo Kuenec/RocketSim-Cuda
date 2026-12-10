@@ -117,6 +117,16 @@ template <int N> struct LinearPieceCurve {
     float interp_frac = (input - pair.base_x) / pair.x_diff;
     return pair.y_diff * interp_frac + pair.base_y;
   }
+
+  RS_HD bool operator==(const LinearPieceCurve &o) const {
+    for (int i = 0; i < N; ++i) {
+      if (curve[i].max_x != o.curve[i].max_x ||
+          curve[i].max_y != o.curve[i].max_y) {
+        return false;
+      }
+    }
+    return true;
+  }
 };
 
 struct Angle {

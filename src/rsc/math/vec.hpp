@@ -368,14 +368,6 @@ struct Mat3A {
             {x_axis.y, y_axis.y, z_axis.y},
             {x_axis.z, y_axis.z, z_axis.z}};
   }
-  RS_HDI Mat3A inverse() const {
-    Vec3A tmp0 = y_axis.cross(z_axis);
-    Vec3A tmp1 = z_axis.cross(x_axis);
-    Vec3A tmp2 = x_axis.cross(y_axis);
-    float inv_det = 1.0f / x_axis.dot(tmp0);
-    return from_cols(tmp0 * inv_det, tmp1 * inv_det, tmp2 * inv_det)
-        .transpose();
-  }
   RS_HDI Vec3A transpose_mul_vec3a(Vec3A v) const {
     return {x_axis.dot(v), y_axis.dot(v), z_axis.dot(v)};
   }

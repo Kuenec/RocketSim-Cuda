@@ -280,6 +280,7 @@ inline constexpr float k_f32_epsilon = 1.1920929e-7f;
 inline constexpr float k_f32_max = 3.40282347e38f;
 inline constexpr float k_f32_min = -3.40282347e38f;
 inline constexpr float k_pi = 3.14159265358979323846f;
+inline constexpr float k_rads_per_deg = k_pi / 180.0f;
 inline constexpr float k_frac_pi_2 = 1.57079632679489661923f;
 inline constexpr float k_frac_pi_4 = 0.785398163397448309616f;
 inline constexpr float k_tau = 6.28318530717958647692f;

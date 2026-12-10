@@ -382,12 +382,6 @@ struct RigidBody {
 
   RS_HD Vec3A get_up_vector() const { return world_trans.matrix3.z_axis; }
 
-  RS_HD Vec3A get_forward_vector() const { return world_trans.matrix3.x_axis; }
-
-  RS_HD float get_forward_speed() const {
-    return lin_vel.dot(get_forward_vector());
-  }
-
   RS_HD void limit_vels(float max_lin_speed, float max_ang_speed) {
     if (lin_vel.length_squared() > max_lin_speed * max_lin_speed) {
       lin_vel = lin_vel.normalize_or_zero() * max_lin_speed;

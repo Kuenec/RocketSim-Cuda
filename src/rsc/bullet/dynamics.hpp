@@ -540,7 +540,7 @@ RS_HDI void island_sort_manifolds(World &w) {
 
 RS_HD void dynamics_predict_body(ArenaPhysics &a, uint32_t i, float time_step) {
   RigidBody &body = a.dyn_bodies[i];
-  if (body.is_active()) {
+  if (body.user_idx != UserInfoType::Car && body.is_active()) {
     body.add_linear_impulse(a.gravity * time_step, false, true);
   }
   if (body.activation == ActivationState::Sleeping) {
@@ -558,7 +558,7 @@ RS_HD void dynamics_predict_bodies(ArenaPhysics &a, float time_step) {
   uint32_t n = 0;
   for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {
     RigidBody &body = a.dyn_bodies[i];
-    if (body.is_active()) {
+    if (body.user_idx != UserInfoType::Car && body.is_active()) {
       body.add_linear_impulse(a.gravity * time_step, false, true);
     }
     if (body.activation == ActivationState::Sleeping) {

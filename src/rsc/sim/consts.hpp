@@ -175,7 +175,7 @@ inline constexpr float damping_z = 50.0f;
 inline constexpr float rotator_to_rad =
     2.0f * k_pi / static_cast<float>(1 << 16);
 inline constexpr float torque_unit_scale = 1000.0f;
-inline constexpr float torque_apply_scale = rotator_to_rad * torque_unit_scale;
+inline constexpr float torque_gate = 1.0e-4f;
 inline constexpr float damping_rad_x = damping_x * rotator_to_rad;
 inline constexpr float damping_rad_y = damping_y * rotator_to_rad;
 inline constexpr float damping_rad_z = damping_z * rotator_to_rad;
@@ -401,6 +401,11 @@ RS_HD const LinearPieceCurve<6> &steer_angle_from_speed_threewheel() {
       {0.0f, 0.342473f},    {2300.0f, 0.034837f}, {2300.0f, 0.034837f},
       {2300.0f, 0.034837f}, {2300.0f, 0.034837f}, {2300.0f, 0.034837f}};
   static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
+  return c;
+}
+RS_HD const LinearPieceCurve<2> &three_wheel_steer_deg() {
+  static constexpr float pts[2][2] = {{0.0f, 19.62227f}, {2300.0f, 1.9959354f}};
+  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
   return c;
 }
 RS_HD const LinearPieceCurve<6> &plank_steer_angle_from_speed() {

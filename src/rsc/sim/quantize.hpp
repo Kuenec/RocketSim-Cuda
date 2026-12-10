@@ -316,19 +316,46 @@ RS_HD void quantize_quats(Quat *q, uint32_t n) {
 
 }
 
-RS_HD void quantize_body_motion(RigidBody &body) {
+RS_HD Vec3A quantize_velocity_uu(Vec3A vel) {
+  return quant::quantize_velocity(vel, consts::quantize::vel_scale);
+}
+
+RS_HD Vec3A limit_length(Vec3A vel, float max) {
+  float len_sq = vel.length_squared();
+  if (max * max < len_sq) {
+    return (vel * (1.0f / sqrt_f32(len_sq))) * max;
+  }
+  return vel;
+}
+
+RS_HD void quantize_body_motion_from_vel_uu(RigidBody &body, Vec3A vel_uu) {
   Vec3A new_pos =
       quant::quantize_position(body.world_trans.translation * consts::bt_to_uu,
                                consts::quantize::pos_scale) *
       consts::uu_to_bt;
-  Vec3A new_vel = quant::quantize_velocity(body.lin_vel * consts::bt_to_uu,
-                                           consts::quantize::vel_scale) *
-                  consts::uu_to_bt;
+  Vec3A new_vel = quantize_velocity_uu(vel_uu) * consts::uu_to_bt;
   Vec3A new_ang_vel =
       quant::quantize_velocity(body.ang_vel, consts::quantize::ang_vel_scale);
   body.set_world_pos(new_pos);
   body.lin_vel = new_vel;
   body.ang_vel = new_ang_vel;
+}
+
+RS_HD void quantize_body_motion(RigidBody &body) {
+  quantize_body_motion_from_vel_uu(body, body.lin_vel * consts::bt_to_uu);
+}
+
+RS_HD void limit_and_quantize_car_motion(RigidBody &body) {
+  Vec3A vel_uu =
+      limit_length(body.lin_vel * consts::bt_to_uu, consts::car::max_speed);
+  body.ang_vel = limit_length(body.ang_vel, consts::car::max_ang_speed);
+  quantize_body_motion_from_vel_uu(body, vel_uu);
+}
+
+RS_HD void reproject_car_velocities(RigidBody &body) {
+  body.lin_vel =
+      limit_length(body.lin_vel, consts::car::max_speed * consts::uu_to_bt);
+  body.ang_vel = limit_length(body.ang_vel, consts::car::max_ang_speed);
 }
 
 RS_HD Quat body_rotation_from_basis(const RigidBody &body) {
@@ -391,8 +418,7 @@ RS_HD void quantize_body_rotations(RigidBody *const *bodies, uint32_t n) {
 
 #endif
 
-RS_HD void quantize_body(RigidBody &body) {
-  quantize_body_motion(body);
+RS_HD void quantize_body_own_rotation(RigidBody &body) {
   if (body.collision_flags & k_flag_no_angular_motion) {
     return;
   }
