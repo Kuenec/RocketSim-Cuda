@@ -119,6 +119,7 @@ RS_HD rsc::CarState to_internal(const CarState &s) {
   r.cache.world_wheels_prev = s.cache.world_wheels_prev;
   r.cache.demo_tick = s.cache.demo_tick;
   r.cache.demoer_idx = optional_index(s.cache.has_demoer, s.cache.demoer_idx);
+  r.cache.boost_amount = s.cache.boost_amount;
   return r;
 }
 
@@ -169,6 +170,7 @@ RS_HD CarState to_public(const rsc::CarState &r) {
   s.cache.has_demoer = r.cache.demoer_idx >= 0;
   s.cache.demoer_idx =
       r.cache.demoer_idx >= 0 ? static_cast<uint32_t>(r.cache.demoer_idx) : 0;
+  s.cache.boost_amount = r.cache.boost_amount;
   return s;
 }
 

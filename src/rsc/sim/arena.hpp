@@ -544,7 +544,7 @@ RS_HDN void arena_on_car_car(Arena &a, uint32_t car_1, uint32_t car_2,
         (is_swapped ? record.pos_world_on_b : record.pos_world_on_a) * bt_to_uu;
     if (is_demo) {
       victim.state.is_demoed = true;
-      victim.state.demo_respawn_timer = a.mutators.respawn_delay;
+      victim.state.demo_respawn_timer = a.mutators.respawn_delay + tick_time;
       victim.state.cache.demo_tick = a.tick_count;
       victim.state.cache.demoer_idx = static_cast<int32_t>(attacker_idx);
       arena_push_event(a, ArenaEventKind::CarHitCar, attacker_idx, victim_idx,

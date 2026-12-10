@@ -34,6 +34,17 @@ struct CarSpawnPos {
   float x, y, yaw_ang;
 };
 
+struct SeededTorqueWave {
+  float frequency;
+  float amplitude;
+};
+
+struct SeededTorqueWaves {
+  SeededTorqueWave pitch;
+  SeededTorqueWave yaw;
+  SeededTorqueWave roll;
+};
+
 namespace consts {
 
 inline constexpr float bt_to_uu = 50.0f;
@@ -41,6 +52,27 @@ inline constexpr float uu_to_bt = 1.0f / 50.0f;
 inline constexpr float tick_rate = 120.0f;
 inline constexpr float tick_time = 1.0f / tick_rate;
 inline constexpr float gravity_z = -650.0f;
+
+RS_HD float uu_to_bt_round_trip(float value) {
+  float bt = value * uu_to_bt;
+  if (bt * bt_to_uu == value) {
+    return bt;
+  }
+  float up = next_up_f32(bt);
+  if (up * bt_to_uu == value) {
+    return up;
+  }
+  float down = next_down_f32(bt);
+  if (down * bt_to_uu == value) {
+    return down;
+  }
+  return bt;
+}
+
+RS_HD Vec3A uu_to_bt_round_trip_vec(Vec3A value) {
+  return {uu_to_bt_round_trip(value.x), uu_to_bt_round_trip(value.y),
+          uu_to_bt_round_trip(value.z)};
+}
 
 namespace arena {
 inline constexpr PhysicsCoefs base_coefs{0.6f, 0.3f};
@@ -132,6 +164,17 @@ inline constexpr float damping_y = 20.0f;
 inline constexpr float damping_z = 50.0f;
 inline constexpr float torque_apply_scale =
     2.0f * k_pi / static_cast<float>(1 << 16) * 1000.0f;
+}
+namespace three_wheel {
+inline constexpr float seed_scale = 100.0f;
+inline constexpr float seed_inv_scale = 1.0f / seed_scale;
+inline constexpr float min_torque = 1.0e-4f;
+RS_HDI SeededTorqueWaves jump_torque() {
+  return {{1.0f, 1.0f}, {1.0f, 1.0f}, {1.0f, 1.0f}};
+}
+RS_HDI SeededTorqueWaves boost_air_torque() {
+  return {{1.0e-4f, 1.0f}, {2.0e-4f, 1.0f}, {3.0e-4f, 2.0f}};
+}
 }
 namespace autoflip {
 inline constexpr float impulse = 200.0f;

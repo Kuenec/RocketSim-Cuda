@@ -100,6 +100,7 @@ struct CarCache {
   uint64_t demo_tick;
   bool has_demoer;
   uint32_t demoer_idx;
+  float boost_amount;
 };
 
 struct CarState {

@@ -116,6 +116,7 @@ struct CarCache {
     world_wheels_prev: u8,
     demo_tick: u64,
     demoer_idx: Option<u64>,
+    boost_amount: f32,
 }
 
 #[derive(Serialize)]
@@ -196,6 +197,7 @@ fn car_state(s: &ffi::CarState) -> CarState {
             world_wheels_prev: c.world_wheels_prev,
             demo_tick: c.demo_tick,
             demoer_idx: c.has_demoer.then_some(c.demoer_idx as u64),
+            boost_amount: c.boost_amount,
         },
     }
 }

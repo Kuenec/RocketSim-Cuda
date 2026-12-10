@@ -144,6 +144,7 @@ pub struct CarCache {
     pub demo_tick: u64,
     pub has_demoer: bool,
     pub demoer_idx: u32,
+    pub boost_amount: f32,
 }
 
 #[repr(C)]

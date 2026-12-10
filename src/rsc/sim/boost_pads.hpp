@@ -277,8 +277,13 @@ RS_HD int32_t pad_maybe_give_car_boost(const PadLayoutView &layout,
           pad_max_cooldown(big, mut)) {
     return -1;
   }
-  car_state.boost = min_f32(car_state.boost + pad_boost_amount(big, mut),
-                            mut.car_max_boost_amount);
+  float pad_amount = pad_boost_amount(big, mut) / 100.0f;
+  car_state.set_car_boost_amount(
+      min_f32(car_state.car_boost_amount() + pad_amount,
+              mut.car_max_boost_amount / 100.0f));
+  if (car_state.boost > mut.car_max_boost_amount) {
+    car_state.boost = mut.car_max_boost_amount;
+  }
   p.has_gave_tick = true;
   p.gave_tick = static_cast<int64_t>(tick_count);
   return pad_idx;

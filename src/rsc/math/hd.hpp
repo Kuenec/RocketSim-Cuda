@@ -116,6 +116,8 @@ RS_HDI double fma_f64(double a, double b, double c) { return ::fma(a, b, c); }
 
 RS_HDI float sqrt_f32(float x) { return ::sqrtf(x); }
 
+RS_HDI float floor_f32(float x) { return ::floorf(x); }
+
 RS_HDI double sqrt_f64(double x) { return ::sqrt(x); }
 
 RS_HDI float abs_f32(float x) {
@@ -150,6 +152,30 @@ RS_HDI bool is_nan_f32(float x) {
 #else
   return __builtin_isnan(x);
 #endif
+}
+
+RS_HDI float next_up_f32(float x) {
+  uint32_t bits = f32_to_u32(x);
+  if (is_nan_f32(x) || bits == 0x7f800000u) {
+    return x;
+  }
+  uint32_t abs = bits & 0x7fffffffu;
+  if (abs == 0) {
+    return u32_to_f32(0x00000001u);
+  }
+  return u32_to_f32(bits == abs ? bits + 1 : bits - 1);
+}
+
+RS_HDI float next_down_f32(float x) {
+  uint32_t bits = f32_to_u32(x);
+  if (is_nan_f32(x) || bits == 0xff800000u) {
+    return x;
+  }
+  uint32_t abs = bits & 0x7fffffffu;
+  if (abs == 0) {
+    return u32_to_f32(0x80000001u);
+  }
+  return u32_to_f32(bits == abs ? bits - 1 : bits + 1);
 }
 
 RS_HDI float div_f32(float a, float b) {

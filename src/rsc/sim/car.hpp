@@ -73,6 +73,7 @@ struct CarCache {
   uint8_t world_wheels_prev;
   uint64_t demo_tick;
   int32_t demoer_idx;
+  float boost_amount;
 };
 
 struct CarState {
@@ -113,6 +114,19 @@ struct CarState {
       n += cache.wheel_has_contact[i] ? 1 : 0;
     }
     return n;
+  }
+
+  RS_HD float car_boost_amount() const {
+    float amount = cache.boost_amount;
+    if (amount * 100.0f == boost) {
+      return amount;
+    }
+    return boost / 100.0f;
+  }
+
+  RS_HD void set_car_boost_amount(float amount) {
+    cache.boost_amount = amount;
+    boost = amount * 100.0f;
   }
 
   RS_HDI Vec3A forward_dir() const { return phys.rot_mat.x_axis; }
@@ -170,6 +184,7 @@ RS_HD CarState car_state_default() {
   s.cache.world_wheels_prev = 0;
   s.cache.demo_tick = UINT64_MAX;
   s.cache.demoer_idx = -1;
+  s.cache.boost_amount = consts::car::boost::spawn_amount / 100.0f;
   return s;
 }
 
@@ -202,6 +217,7 @@ RS_HD CarState car_state_from_core(CarState core) {
   s.cache.world_wheels_prev = 0;
   s.cache.demo_tick = UINT64_MAX;
   s.cache.demoer_idx = -1;
+  s.cache.boost_amount = s.boost / 100.0f;
   return s;
 }
 
@@ -285,7 +301,7 @@ RS_HD void car_sync_state_to_body(Car &car, RigidBody &rb) {
   rb.set_world_trans(
       {car.state.phys.rot_mat, car.state.phys.pos * consts::uu_to_bt});
   rb.interp_world_trans = rb.world_trans;
-  rb.lin_vel = car.state.phys.vel * consts::uu_to_bt;
+  rb.lin_vel = consts::uu_to_bt_round_trip_vec(car.state.phys.vel);
   rb.ang_vel = car.state.phys.ang_vel;
   rb.clear_accum_vels();
   rb.update_inertia_tensor();
@@ -477,6 +493,53 @@ RS_HD void car_update_wheels(Car &car, RigidBody &rb, float forward_speed_uu,
   }
 }
 
+RS_HD float three_wheel_position_seed(Vec3A pos_bt) {
+  using namespace consts::car::three_wheel;
+  Vec3A p = pos_bt * consts::bt_to_uu;
+  auto round = [](float v) {
+    return floor_f32(v * seed_scale + 0.5f) * seed_inv_scale;
+  };
+  return max_f32(max_f32(abs_f32(round(p.x)), abs_f32(round(p.y))),
+                 abs_f32(round(p.z)));
+}
+
+RS_HD bool three_wheel_seeded_torque(const RigidBody &rb,
+                                     SeededTorqueWaves waves, Vec3A &torque) {
+  float seed = three_wheel_position_seed(rb.world_trans.translation);
+  QuatAxes axes = quat_axes(rb.world_quat);
+  float pitch_torque =
+      game_sinf(seed * waves.pitch.frequency) * waves.pitch.amplitude;
+  float yaw_torque =
+      game_sinf(seed * waves.yaw.frequency) * waves.yaw.amplitude;
+  float roll_torque =
+      game_sinf(seed * waves.roll.frequency) * waves.roll.amplitude;
+  torque = (axes.up * yaw_torque + axes.right * pitch_torque) +
+           axes.forward * roll_torque;
+  constexpr float min_torque = consts::car::three_wheel::min_torque;
+  return abs_f32(torque.x) >= min_torque || abs_f32(torque.y) >= min_torque ||
+         abs_f32(torque.z) >= min_torque;
+}
+
+RS_HD void three_wheel_apply_jump_torque(RigidBody &rb) {
+  Vec3A torque;
+  if (!three_wheel_seeded_torque(rb, consts::car::three_wheel::jump_torque(),
+                                 torque)) {
+    return;
+  }
+  const Mat3A inv_inertia = rb.inv_inertia_tensor_world;
+  Vec3A torque_impulse = inv_inertia.inverse() * torque;
+  rb.ang_vel += inv_inertia * torque_impulse;
+}
+
+RS_HD void three_wheel_apply_air_torque(RigidBody &rb) {
+  Vec3A torque;
+  if (!three_wheel_seeded_torque(
+          rb, consts::car::three_wheel::boost_air_torque(), torque)) {
+    return;
+  }
+  rb.ang_vel += torque * consts::tick_time;
+}
+
 RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
                                  const MutatorConfig &mut, int num_in_contact,
                                  float quant_throttle, bool prev_is_flipping,
@@ -486,6 +549,10 @@ RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
   QuatAxes axes = quat_axes(rb.world_quat);
   bool allow_dodge = num_in_contact < 3;
   bool allow_air = num_in_contact == 0;
+  if (car.info.config.three_wheels && allow_air && s.is_boosting &&
+      !s.cache.has_world_contact_normal) {
+    three_wheel_apply_air_torque(rb);
+  }
   if (s.is_flipping && allow_dodge && s.flip_rel_torque != Vec3A::zero()) {
     Vec3A rel = s.flip_rel_torque;
     float pitch_scale = 1.0f;
@@ -573,6 +640,9 @@ RS_HD void car_update_jump(Car &car, RigidBody &rb, const MutatorConfig &mut,
     float mass = mut.car_mass;
     float inv_mass = 1.0f / mass;
     if (s.jump_ticks == 1) {
+      if (car.info.config.three_wheels) {
+        three_wheel_apply_jump_torque(rb);
+      }
       Vec3A jump_impulse =
           (up_dir * (mut.jump_immediate_force * mass)) * uu_to_bt;
       rb.add_linear_impulse(jump_impulse * inv_mass, false, false);
@@ -659,6 +729,9 @@ car_update_double_jump_or_flip(Car &car, RigidBody &rb, const World &w,
           rb.limit_vels(car::max_speed * uu_to_bt, car::max_ang_speed);
         }
       } else {
+        if (car.info.config.three_wheels) {
+          three_wheel_apply_jump_torque(rb);
+        }
         float mass = mut.car_mass;
         Vec3A jump_impulse =
             (quat_axes(rb.world_quat).up * (mut.jump_immediate_force * mass)) *
@@ -725,15 +798,17 @@ RS_HD void car_update_boost(Car &car, RigidBody &rb, const MutatorConfig &mut) {
     Vec3A force = (boost_dir * (mut.boost_accel_ground * mass)) * uu_to_bt;
     rb.add_linear_impulse((force * inv_mass) * tick_time, false, true);
   };
+  float cost = (mut.boost_used_per_second / 100.0f) * tick_time;
+  float recharge_per_tick =
+      (mut.recharge_boost_per_second / 100.0f) * tick_time;
   auto recharge = [&]() {
     if (mut.recharge_boost_enabled &&
         s.time_since_boosted >= mut.recharge_boost_delay) {
-      s.boost += mut.recharge_boost_per_second * tick_time;
+      s.set_car_boost_amount(s.car_boost_amount() + recharge_per_tick);
     }
   };
   if (s.is_boosting) {
-    float cost = mut.boost_used_per_second * tick_time;
-    s.boost = max_f32_c(s.boost - cost, 0.0f);
+    s.set_car_boost_amount(max_f32_c(s.car_boost_amount() - cost, 0.0f));
     bool depleted = s.boost == 0.0f;
     bool latch_expired =
         !s.controls.boost && s.boosting_time >= car::boost::min_time;
@@ -759,35 +834,66 @@ RS_HD void car_update_boost(Car &car, RigidBody &rb, const MutatorConfig &mut) {
     s.time_since_boosted += tick_time;
     recharge();
   }
-  s.boost = clamp_f32(s.boost, 0.0f, mut.car_max_boost_amount);
+  if (s.boost < 0.0f || s.boost > mut.car_max_boost_amount) {
+    s.set_car_boost_amount(clamp_f32(s.boost, 0.0f, mut.car_max_boost_amount) /
+                           100.0f);
+    if (s.boost > mut.car_max_boost_amount) {
+      s.boost = mut.car_max_boost_amount;
+    }
+  }
 }
 
-RS_HD void car_update_auto_flip(Car &car, RigidBody &rb, const World &w,
-                                const MutatorConfig &mut, bool jump_pressed) {
+RS_HD bool car_auto_flip_gate(const Car &car, const RigidBody &rb,
+                              const World &w) {
+  using namespace consts;
+  const CarState &s = car.state;
+  if (!s.cache.has_world_contact_normal) {
+    return false;
+  }
+  Vec3A wcn = s.cache.world_contact_normal;
+  if (wcn.z <= car::autoflip::norm_z_thresh) {
+    return false;
+  }
+  Vec3A tick_start_up = auto_flip_up(*w.s, rb.world_quat);
+  return wcn.dot(tick_start_up) < car::autoflip::up_dot_thresh;
+}
+
+struct AutoFlipPress {
+  bool starts;
+  bool takes_press;
+};
+
+RS_HD AutoFlipPress
+car_resolve_auto_flip_press(const Car &car, const RigidBody &rb, const World &w,
+                            bool jump_pressed, bool is_flipping_at_tick_start) {
+  if (!jump_pressed || is_flipping_at_tick_start) {
+    return {false, false};
+  }
+  bool starts = !car.state.is_auto_flipping && car_auto_flip_gate(car, rb, w);
+  return {starts, car.state.is_auto_flipping || starts};
+}
+
+RS_HD void car_update_auto_flip(Car &car, RigidBody &rb,
+                                const MutatorConfig &mut, bool starts) {
   using namespace consts;
   CarState &s = car.state;
-  if (jump_pressed && s.cache.has_world_contact_normal &&
-      s.cache.world_contact_normal.z > car::autoflip::norm_z_thresh) {
-    Vec3A wcn = s.cache.world_contact_normal;
+  if (starts) {
     const Mat3A &rot = s.phys.rot_mat;
     float roll = -game_atan2f(rot.y_axis.z, rot.z_axis.z);
     float abs_roll = abs_f32(roll);
-    Vec3A tick_start_up = auto_flip_up(*w.s, rb.world_quat);
-    if (wcn.dot(tick_start_up) < car::autoflip::up_dot_thresh) {
-      float flip_time = car.info.config.three_wheels
-                            ? car::autoflip::three_wheel_time
-                            : car::autoflip::time;
-      s.auto_flip_timer = static_cast<float>(
-          static_cast<double>(flip_time) *
-          (static_cast<double>(abs_roll) / 3.14159265358979323846));
-      s.auto_flip_torque_scale = roll > 0.0f ? 1.0f : -1.0f;
-      s.is_auto_flipping = true;
-      float mass = mut.car_mass;
-      Vec3A impulse =
-          ((quat_axes(rb.world_quat).up * -car::autoflip::impulse) * uu_to_bt) *
-          mass;
-      rb.add_linear_impulse(impulse * (1.0f / mass), false, false);
-    }
+    float flip_time = car.info.config.three_wheels
+                          ? car::autoflip::three_wheel_time
+                          : car::autoflip::time;
+    s.auto_flip_timer = static_cast<float>(
+        static_cast<double>(flip_time) *
+        (static_cast<double>(abs_roll) / 3.14159265358979323846));
+    s.auto_flip_torque_scale = roll > 0.0f ? 1.0f : -1.0f;
+    s.is_auto_flipping = true;
+    float mass = mut.car_mass;
+    Vec3A impulse =
+        ((quat_axes(rb.world_quat).up * -car::autoflip::impulse) * uu_to_bt) *
+        mass;
+    rb.add_linear_impulse(impulse * (1.0f / mass), false, false);
   }
   if (s.is_auto_flipping) {
     if (s.auto_flip_timer <= 0.0f) {
@@ -829,10 +935,11 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
     s.demo_respawn_timer = max_f32_c(s.demo_respawn_timer - tick_time, 0.0f);
     if (s.demo_respawn_timer == 0.0f) {
       car_respawn(car, rb, rng, mode, mut.car_spawn_boost_amount);
+    } else {
+      rb.set_activation_state(ActivationState::DisableSimulation);
+      rb.collision_flags |= k_flag_no_contact_response;
+      return false;
     }
-    rb.set_activation_state(ActivationState::DisableSimulation);
-    rb.collision_flags |= k_flag_no_contact_response;
-    return false;
   }
   rb.force_activate();
   rb.collision_flags =
@@ -846,19 +953,23 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
   Vec3A cached_up = Vec3A::zero();
   car_update_wheels(car, rb, forward_speed_uu, quant_throttle, mut,
                     has_cached_up, cached_up);
+  bool tick_start_is_flipping = s.is_flipping;
   if (s.cache.is_on_ground) {
     if (s.is_flipping) {
       s.flip_time = 0.0f;
     }
     s.is_flipping = false;
   }
+  AutoFlipPress auto_flip = car_resolve_auto_flip_press(
+      car, rb, w, jump_pressed, tick_start_is_flipping);
+  bool jump_press = jump_pressed && !auto_flip.takes_press;
   bool was_is_jumping = s.is_jumping;
-  car_update_jump(car, rb, mut, jump_pressed);
-  car_update_auto_flip(car, rb, w, mut, jump_pressed);
+  car_update_jump(car, rb, mut, jump_press);
+  car_update_auto_flip(car, rb, mut, auto_flip.starts);
   bool prev_is_flipping = s.is_flipping;
   float prev_flip_time = s.flip_time;
   bool flip_ended = car_update_double_jump_or_flip(
-      car, rb, w, mut, jump_pressed, forward_speed_uu, was_is_jumping);
+      car, rb, w, mut, jump_press, forward_speed_uu, was_is_jumping);
   if (!s.cache.is_on_ground) {
     car_update_air_torque(car, rb, mut, num_in_contact, quant_throttle,
                           prev_is_flipping, prev_flip_time);

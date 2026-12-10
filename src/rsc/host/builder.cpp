@@ -659,25 +659,25 @@ CarBodyConfig car_body_preset(int idx) {
       {13.87566f, 0.0f, 20.754988f}, {9.0f, 0.0f, 15.75f},
       {9.008572f, 0.0f, 12.0942f},   {12.5f, 0.0f, 11.75f},
       {13.87566f, 0.0f, 20.754988f}, {11.37566f, 0.0f, 21.504988f},
-      {13.8757f, 0.0f, 15.0f}};
+      {13.87566f, 0.0f, 15.00499f}};
   static const float front_rads[7] = {12.5f, 12.0f, 12.5f, 13.5f,
                                       12.5f, 15.0f, 12.5f};
   static const float back_rads[7] = {15.0f, 13.5f, 17.0f, 15.0f,
                                      15.0f, 15.0f, 15.0f};
   static const float front_rest[7] = {38.755f, 33.95f,  31.9242f, 29.7f,
-                                      38.755f, 39.505f, 33.0f};
-  static const float back_rest[7] = {37.055f, 33.85f,  27.9242f, 29.666f,
-                                     37.055f, 39.105f, 31.3f};
+                                      38.755f, 39.505f, 33.00499f};
+  static const float back_rest[7] = {37.055f, 33.85f,  27.9242f,  29.666f,
+                                     37.055f, 39.105f, 31.304989f};
   static const Vec3A front_offsets[7] = {
       {51.25f, 25.90f, 20.755f},  {50.30f, 31.10f, 15.75f},
       {49.97f, 27.80f, 12.0942f}, {51.50f, 26.67f, 11.75f},
       {51.25f, 25.90f, 20.755f},  {51.25f, 25.90f, 21.505f},
-      {51.25f, 5.000f, 15.000f}};
+      {51.25f, 5.0f, 15.00499f}};
   static const Vec3A back_offsets[7] = {
       {-33.75f, 29.50f, 20.755f},  {-34.75f, 33.00f, 15.75f},
       {-35.43f, 20.28f, 12.0942f}, {-35.75f, 35.00f, 11.75f},
       {-34.00f, 29.50f, 20.755f},  {-33.75f, 29.50f, 21.505f},
-      {-33.75f, 29.50f, 15.000f}};
+      {-34.25f, 29.5f, 15.00499f}};
   if (idx < 0 || idx >= 7) {
     throw std::runtime_error("car body preset index out of range");
   }
