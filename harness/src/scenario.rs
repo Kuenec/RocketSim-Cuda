@@ -118,6 +118,7 @@ pub enum Action {
     BallSleep,
     SleepingBallNearMiss,
     CarIntoSleepingBall,
+    RestoreProxyOrder,
     NegativeZeroVelocities,
     PhysicsEdit,
     KickoffMaskedSeeded,
@@ -424,6 +425,92 @@ fn set_manifolds_both(
         arena.set_contact_manifolds(manifolds),
         ours.set_contact_manifolds(i, &ffi_manifolds)?,
     )
+}
+
+fn restore_proxy_order_both(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    car_order: &[usize],
+    ball_position: usize,
+) -> Result<bool, String> {
+    let expected = arena.restore_dynamic_proxy_order(car_order, ball_position);
+    let ours_order: Vec<u32> = car_order.iter().map(|&car| car as u32).collect();
+    let actual = ours.restore_dynamic_proxy_order(i, &ours_order, ball_position as u32)?;
+    if expected != actual {
+        return Err(format!(
+            "restore_dynamic_proxy_order({car_order:?}, {ball_position}): expected {expected}, got {actual}"
+        ));
+    }
+    Ok(expected)
+}
+
+fn restore_proxy_orders(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    num_cars: usize,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let mut order: Vec<usize> = (0..num_cars).collect();
+    let shuffle = |order: &mut Vec<usize>, rng: &mut SplitMix| {
+        for k in (1..order.len()).rev() {
+            order.swap(k, rng.below(k as u64 + 1) as usize);
+        }
+        rng.below(order.len() as u64 + 1) as usize
+    };
+    let ball_position = shuffle(&mut order, rng);
+
+    let mut invalid = vec![(order.clone(), num_cars + 1), (order.clone(), usize::MAX)];
+    if let Some((_, rest)) = order.split_first() {
+        invalid.push((rest.to_vec(), 0));
+        let mut extra = order.clone();
+        extra.push(order[0]);
+        invalid.push((extra, 0));
+        let mut out_of_range = order.clone();
+        out_of_range[0] = num_cars;
+        invalid.push((out_of_range, ball_position));
+    }
+    if num_cars >= 2 {
+        let mut duplicate = order.clone();
+        duplicate[1] = duplicate[0];
+        invalid.push((duplicate, ball_position));
+    }
+    for (bad_order, bad_position) in &invalid {
+        restore_proxy_order_both(arena, ours, i, bad_order, *bad_position)?;
+    }
+
+    if num_cars > 0 && i % 2 == 1 {
+        let probe = ContactManifold {
+            body0: arena.ball_body_id(),
+            body1: arena
+                .car_body_id(0)
+                .ok_or_else(|| "proxy order probe needs a car".to_string())?,
+            contact_breaking_threshold: 0.02,
+            contact_processing_threshold: 0.02,
+            points: vec![ContactPoint {
+                local_point_a: Vec3A::new(0.0, 0.0, -1.8),
+                local_point_b: Vec3A::new(0.0, 0.0, 0.3),
+                pos_world_on_a: Vec3A::new(1.0, 2.0, 0.5),
+                pos_world_on_b: Vec3A::new(1.0, 2.0, 0.49),
+                normal_world_on_b: Vec3A::Z,
+                distance: 0.01,
+                combined_friction: 0.3,
+                combined_restitution: 0.1,
+                applied_impulse: 0.25,
+                is_special: false,
+            }],
+        };
+        set_manifolds_both("proxy order probe manifold", arena, ours, i, &[probe])?;
+        restore_proxy_order_both(arena, ours, i, &order, ball_position)?;
+        arena.clear_persistent_manifolds();
+        ours.clear_persistent_manifolds(i)?;
+    }
+
+    restore_proxy_order_both(arena, ours, i, &order, ball_position)?;
+    let ball_position = shuffle(&mut order, rng);
+    restore_proxy_order_both(arena, ours, i, &order, ball_position)?;
+    Ok(())
 }
 
 fn physics_edit(
@@ -2216,6 +2303,11 @@ fn apply_action(
                 };
                 arena.place_car(0, core);
                 ours.set_car_state(i as u32, 0, &ffi_core(&core))?;
+            }
+        }
+        Action::RestoreProxyOrder => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                restore_proxy_orders(arena, ours, i as u32, scenario.cars.len(), rng)?;
             }
         }
         Action::CarIntoSleepingBall => {

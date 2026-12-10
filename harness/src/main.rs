@@ -513,6 +513,25 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(sleeping_ball_touch);
 
+    for (mode, cars, seed) in [
+        (GameMode::Soccar, team_layout(3, 3, 0), 549),
+        (GameMode::Snowday, team_layout(2, 2, 0), 550),
+    ] {
+        let mut proxy_order = base(format!("{}_proxy_order", mode_name(mode)), mode, cars);
+        proxy_order.arenas = 16;
+        proxy_order.ticks = scale(3000);
+        proxy_order.seed = seed;
+        proxy_order.physics_access = true;
+        proxy_order.actions = vec![
+            (0, Action::RestoreProxyOrder),
+            (scale(500), Action::CarsCollide),
+            (scale(1200), Action::RestoreProxyOrder),
+            (scale(1500), Action::CarsCollide),
+            (scale(2200), Action::CarsCollide),
+        ];
+        out.push(proxy_order);
+    }
+
     let mut config_errors = base("soccar_config_errors".into(), GameMode::Soccar, Vec::new());
     config_errors.ticks = 2;
     config_errors.actions = vec![(1, Action::ConfigErrors)];

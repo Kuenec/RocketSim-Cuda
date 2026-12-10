@@ -586,6 +586,14 @@ unsafe extern "C" {
         car: u32,
         normals: *const WorldWheelNormals,
     ) -> i32;
+    fn rsc_batch_restore_dynamic_proxy_order(
+        batch: *mut RscBatch,
+        arena: u32,
+        car_order: *const u32,
+        num_cars: u32,
+        ball_position: u32,
+        restored: *mut bool,
+    ) -> i32;
     fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
     fn rsc_batch_sleep_ball(batch: *mut RscBatch, arena: u32) -> i32;
@@ -1315,6 +1323,29 @@ impl Batch {
             unsafe { rsc_batch_seed_car_world_wheel_normals(self.0, arena, car, normals) },
             "rsc_batch_seed_car_world_wheel_normals",
         )
+    }
+
+    pub fn restore_dynamic_proxy_order(
+        &mut self,
+        arena: u32,
+        car_order: &[u32],
+        ball_position: u32,
+    ) -> Result<bool, String> {
+        let mut restored = false;
+        check(
+            unsafe {
+                rsc_batch_restore_dynamic_proxy_order(
+                    self.0,
+                    arena,
+                    car_order.as_ptr(),
+                    car_order.len() as u32,
+                    ball_position,
+                    &mut restored,
+                )
+            },
+            "rsc_batch_restore_dynamic_proxy_order",
+        )?;
+        Ok(restored)
     }
 
     pub fn clear_persistent_manifolds(&mut self, arena: u32) -> Result<(), String> {
