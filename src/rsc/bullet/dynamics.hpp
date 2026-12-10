@@ -695,7 +695,8 @@ RS_HD void dynamics_solve(World &w, SolverScratch &sc, float time_step) {
   island_sort_manifolds(w);
   a.skip_separated_special_rows =
       a.ball_only && a.num_dyn_bodies == 1 &&
-      a.dyn_bodies[0].user_idx == UserInfoType::Ball;
+      a.dyn_bodies[0].user_idx == UserInfoType::Ball &&
+      a.dyn_bodies[0].shape.kind == ShapeKind::Sphere;
   solve_group(w, sc, time_step);
 }
 

@@ -329,7 +329,8 @@ struct ContactTracker {
         cp.combined_restitution = consts::car::hit_world_coefs.restitution;
       }
     } else if (a.user_idx == UserInfoType::Ball &&
-               b.user_idx == UserInfoType::None && b.is_static_obj()) {
+               b.user_idx == UserInfoType::None && b.is_static_obj() &&
+               a.shape.kind == ShapeKind::Sphere) {
       cp.is_special = true;
     }
     if (ball_only && a.user_idx == UserInfoType::Ball &&
