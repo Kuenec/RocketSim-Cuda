@@ -412,70 +412,124 @@ inline constexpr float ang_vel_scale = 10000.0f;
 }
 
 namespace curves {
-RS_HD const LinearPieceCurve<6> &steer_angle_from_speed() {
-  static constexpr float pts[6][2] = {{0.0f, 0.53356f},    {500.0f, 0.31930f},
-                                      {1000.0f, 0.18203f}, {1500.0f, 0.10570f},
-                                      {1750.0f, 0.08507f}, {3000.0f, 0.03454f}};
-  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
-  return c;
+struct SteeringCurves {
+  LinearPieceCurve<6> steer;
+  LinearPieceCurve<2> powerslide;
+};
+
+struct SteeringProfile {
+  SteeringCurves radians;
+  SteeringCurves degrees;
+  bool three_wheels_only;
+};
+
+enum class SteeringProfileId : uint8_t {
+  Default,
+  Dominus,
+  Plank,
+  Breakout,
+  Hybrid,
+  Psyclops,
+  LegacyPsyclops
+};
+
+inline constexpr int k_num_steering_profiles = 7;
+
+template <int N>
+RS_HD constexpr LinearPieceCurve<N> radian_curve(const float (&degrees)[N][2]) {
+  float radians[N][2] = {};
+  for (int i = 0; i < N; ++i) {
+    radians[i][0] = degrees[i][0];
+    radians[i][1] = degrees[i][1] * k_rads_per_deg;
+  }
+  return LinearPieceCurve<N>::make(radians);
 }
-RS_HD const LinearPieceCurve<6> &steer_angle_from_speed_threewheel() {
-  static constexpr float pts[6][2] = {
+
+RS_HD constexpr SteeringProfile
+four_wheel_steering(const float (&steer)[6], const float (&powerslide)[2]) {
+  float steer_points[6][2] = {{0.0f, steer[0]},    {500.0f, steer[1]},
+                              {1000.0f, steer[2]}, {1500.0f, steer[3]},
+                              {1750.0f, steer[4]}, {3000.0f, steer[5]}};
+  float powerslide_points[2][2] = {{0.0f, powerslide[0]},
+                                   {2500.0f, powerslide[1]}};
+  return {{radian_curve(steer_points), radian_curve(powerslide_points)},
+          {LinearPieceCurve<6>::make(steer_points),
+           LinearPieceCurve<2>::make(powerslide_points)},
+          false};
+}
+
+RS_HD constexpr SteeringProfile
+with_stored_radians(SteeringProfile profile, const float (&steer)[6][2],
+                    const float (&powerslide)[2][2]) {
+  profile.radians = {LinearPieceCurve<6>::make(steer),
+                     LinearPieceCurve<2>::make(powerslide)};
+  return profile;
+}
+
+RS_HD const SteeringProfile &steering_profile(SteeringProfileId id) {
+  static constexpr float threewheel_steer_radians[6][2] = {
       {0.0f, 0.342473f},    {2300.0f, 0.034837f}, {2300.0f, 0.034837f},
       {2300.0f, 0.034837f}, {2300.0f, 0.034837f}, {2300.0f, 0.034837f}};
-  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
-  return c;
-}
-RS_HD const LinearPieceCurve<6> &plank_steer_angle_from_speed() {
-  static constexpr float pts[6][2] = {
-      {0.0f, 0.529582f},    {500.0f, 0.317619f},  {1000.0f, 0.181425f},
-      {1500.0f, 0.105480f}, {1750.0f, 0.084926f}, {3000.0f, 0.034519f}};
-  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
-  return c;
-}
-RS_HD const LinearPieceCurve<2> &powerslide_steer_angle_from_speed() {
-  static constexpr float pts[2][2] = {{0.0f, 0.39235f}, {2500.0f, 0.12610f}};
-  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
-  return c;
-}
-RS_HD const LinearPieceCurve<2> &plank_powerslide_steer_angle_from_speed() {
-  static constexpr float pts[2][2] = {{0.0f, 0.389930f}, {2500.0f, 0.125785f}};
-  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
-  return c;
-}
-RS_HD const LinearPieceCurve<6> &steer_angle_from_speed_deg() {
-  static constexpr float pts[6][2] = {
-      {0.0f, 30.57051f},    {500.0f, 18.294262f}, {1000.0f, 10.42957f},
-      {1500.0f, 6.055888f}, {1750.0f, 4.874049f}, {3000.0f, 1.9791787f}};
-  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
-  return c;
-}
-RS_HD const LinearPieceCurve<6> &steer_angle_from_speed_threewheel_deg() {
-  static constexpr float pts[6][2] = {
+  static constexpr float threewheel_steer_degrees[6][2] = {
       {0.0f, 19.62227f},     {2300.0f, 1.9959354f}, {2300.0f, 1.9959354f},
       {2300.0f, 1.9959354f}, {2300.0f, 1.9959354f}, {2300.0f, 1.9959354f}};
-  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
-  return c;
+  static constexpr float psyclops_powerslide_degrees[2][2] = {
+      {0.0f, 24.427292f}, {2500.0f, 7.443766f}};
+  static constexpr SteeringProfile default_steering = with_stored_radians(
+      four_wheel_steering(
+          {30.57051f, 18.294262f, 10.42957f, 6.055888f, 4.874049f, 1.9791787f},
+          {22.478458f, 7.2243114f}),
+      {{0.0f, 0.53356f},
+       {500.0f, 0.31930f},
+       {1000.0f, 0.18203f},
+       {1500.0f, 0.10570f},
+       {1750.0f, 0.08507f},
+       {3000.0f, 0.03454f}},
+      {{0.0f, 0.39235f}, {2500.0f, 0.12610f}});
+  static constexpr SteeringProfile profiles[k_num_steering_profiles] = {
+      default_steering,
+      four_wheel_steering(
+          {29.92381f, 18.018766f, 10.329229f, 6.019903f, 4.850355f, 1.9751166f},
+          {22.0869f, 7.1739283f}),
+      with_stored_radians(
+          four_wheel_steering({30.34271f, 18.198126f, 10.39484f, 6.0434985f,
+                               4.8659034f, 1.9777875f},
+                              {22.341326f, 7.2069387f}),
+          {{0.0f, 0.529582f},
+           {500.0f, 0.317619f},
+           {1000.0f, 0.181425f},
+           {1500.0f, 0.105480f},
+           {1750.0f, 0.084926f},
+           {3000.0f, 0.034519f}},
+          {{0.0f, 0.389930f}, {2500.0f, 0.125785f}}),
+      four_wheel_steering(
+          {30.559761f, 18.289745f, 10.427944f, 6.05531f, 4.873669f, 1.9791138f},
+          {22.472004f, 7.2235003f}),
+      four_wheel_steering({30.580456f, 18.298435f, 10.431071f, 6.056422f,
+                           4.874399f, 1.9792384f},
+                          {22.484425f, 7.225061f}),
+      {{LinearPieceCurve<6>::make(threewheel_steer_radians),
+        radian_curve(psyclops_powerslide_degrees)},
+       {LinearPieceCurve<6>::make(threewheel_steer_degrees),
+        LinearPieceCurve<2>::make(psyclops_powerslide_degrees)},
+       true},
+      {{LinearPieceCurve<6>::make(threewheel_steer_radians),
+        default_steering.radians.powerslide},
+       {LinearPieceCurve<6>::make(threewheel_steer_degrees),
+        default_steering.degrees.powerslide},
+       true}};
+  return profiles[static_cast<int>(id)];
 }
-RS_HD const LinearPieceCurve<6> &plank_steer_angle_from_speed_deg() {
-  static constexpr float pts[6][2] = {
-      {0.0f, 30.34271f},     {500.0f, 18.198126f},  {1000.0f, 10.39484f},
-      {1500.0f, 6.0434985f}, {1750.0f, 4.8659034f}, {3000.0f, 1.9777875f}};
-  static constexpr LinearPieceCurve<6> c = LinearPieceCurve<6>::make(pts);
-  return c;
+
+RS_HD SteeringProfileId preset_steering_profile(int preset) {
+  static constexpr SteeringProfileId profiles[] = {
+      SteeringProfileId::Default, SteeringProfileId::Dominus,
+      SteeringProfileId::Plank,   SteeringProfileId::Breakout,
+      SteeringProfileId::Hybrid,  SteeringProfileId::Default,
+      SteeringProfileId::Psyclops};
+  return profiles[preset];
 }
-RS_HD const LinearPieceCurve<2> &powerslide_steer_angle_from_speed_deg() {
-  static constexpr float pts[2][2] = {{0.0f, 22.478458f},
-                                      {2500.0f, 7.2243114f}};
-  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
-  return c;
-}
-RS_HD const LinearPieceCurve<2> &plank_powerslide_steer_angle_from_speed_deg() {
-  static constexpr float pts[2][2] = {{0.0f, 22.341326f},
-                                      {2500.0f, 7.2069387f}};
-  static constexpr LinearPieceCurve<2> c = LinearPieceCurve<2>::make(pts);
-  return c;
-}
+
 RS_HD const LinearPieceCurve<5> &drive_speed_torque_factor() {
   static constexpr float pts[5][2] = {{-1410.0f, 0.0f},
                                       {-1400.0f, 0.1f},

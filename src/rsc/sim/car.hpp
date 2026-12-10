@@ -98,41 +98,28 @@ RS_HD CarBodyConfig car_body_preset_config(int preset) {
   c.has_respawn_height = false;
   c.respawn_height_uu = 0.0f;
   c.dodge_deadzone = 0.5f;
-  if (preset == 2) {
-    c.steer_angle_curve = consts::curves::plank_steer_angle_from_speed();
-    c.powerslide_steer_angle_curve =
-        consts::curves::plank_powerslide_steer_angle_from_speed();
-  } else if (preset == 6) {
-    c.steer_angle_curve = consts::curves::steer_angle_from_speed_threewheel();
-    c.powerslide_steer_angle_curve =
-        consts::curves::powerslide_steer_angle_from_speed();
-  } else {
-    c.steer_angle_curve = consts::curves::steer_angle_from_speed();
-    c.powerslide_steer_angle_curve =
-        consts::curves::powerslide_steer_angle_from_speed();
-  }
+  const consts::curves::SteeringCurves &radians =
+      consts::curves::steering_profile(
+          consts::curves::preset_steering_profile(preset))
+          .radians;
+  c.steer_angle_curve = radians.steer;
+  c.powerslide_steer_angle_curve = radians.powerslide;
   return c;
 }
 
-enum class StockSteer : uint8_t { Custom, Standard, Plank, ThreeWheel };
-
-RS_HD StockSteer car_stock_steer(const CarBodyConfig &config) {
+RS_HD const consts::curves::SteeringCurves *
+stock_steering_degrees(const CarBodyConfig &config) {
   using namespace consts::curves;
-  const LinearPieceCurve<6> &steer = config.steer_angle_curve;
-  const LinearPieceCurve<2> &powerslide = config.powerslide_steer_angle_curve;
-  if (steer == steer_angle_from_speed() &&
-      powerslide == powerslide_steer_angle_from_speed()) {
-    return StockSteer::Standard;
+  for (int i = 0; i < k_num_steering_profiles; ++i) {
+    const SteeringProfile &profile =
+        steering_profile(static_cast<SteeringProfileId>(i));
+    if ((config.three_wheels || !profile.three_wheels_only) &&
+        profile.radians.steer == config.steer_angle_curve &&
+        profile.radians.powerslide == config.powerslide_steer_angle_curve) {
+      return &profile.degrees;
+    }
   }
-  if (steer == plank_steer_angle_from_speed() &&
-      powerslide == plank_powerslide_steer_angle_from_speed()) {
-    return StockSteer::Plank;
-  }
-  if (config.three_wheels && steer == steer_angle_from_speed_threewheel() &&
-      powerslide == powerslide_steer_angle_from_speed()) {
-    return StockSteer::ThreeWheel;
-  }
-  return StockSteer::Custom;
+  return nullptr;
 }
 
 RS_HD bool wheel_pair_same_geometry(const WheelPairConfig &a,
@@ -739,34 +726,22 @@ RS_HD void car_update_wheel_controls(Car &car, float forward_speed_uu,
     car.vehicle.wheels[i].engine_force = drive_engine_force;
     car.vehicle.wheels[i].brake = drive_brake_force;
   }
-  float handbrake = s.handbrake_val;
   float steer_angle = 0.0f;
   if (proc_steer != 0.0f) {
-    StockSteer stock = car_stock_steer(car.info.config);
-    if (stock == StockSteer::Custom) {
-      float angle = car.info.config.steer_angle_curve.get_output(abs_speed);
-      if (handbrake != 0.0f) {
-        float ps =
-            car.info.config.powerslide_steer_angle_curve.get_output(abs_speed);
-        angle += (ps - angle) * handbrake;
-      }
-      steer_angle = angle * proc_steer;
-    } else {
-      const LinearPieceCurve<6> &steer_deg =
-          stock == StockSteer::Standard ? curves::steer_angle_from_speed_deg()
-          : stock == StockSteer::Plank
-              ? curves::plank_steer_angle_from_speed_deg()
-              : curves::steer_angle_from_speed_threewheel_deg();
-      const LinearPieceCurve<2> &powerslide_deg =
-          stock == StockSteer::Plank
-              ? curves::plank_powerslide_steer_angle_from_speed_deg()
-              : curves::powerslide_steer_angle_from_speed_deg();
-      float angle = steer_deg.get_output(abs_speed);
-      if (handbrake != 0.0f) {
-        angle += (powerslide_deg.get_output(abs_speed) - angle) * handbrake;
-      }
-      steer_angle = (angle * proc_steer) * k_rads_per_deg;
+    const CarBodyConfig &config = car.info.config;
+    const curves::SteeringCurves *degrees = stock_steering_degrees(config);
+    const LinearPieceCurve<6> &steer =
+        degrees != nullptr ? degrees->steer : config.steer_angle_curve;
+    const LinearPieceCurve<2> &powerslide =
+        degrees != nullptr ? degrees->powerslide
+                           : config.powerslide_steer_angle_curve;
+    float angle = steer.get_output(abs_speed);
+    float handbrake = s.handbrake_val;
+    if (handbrake != 0.0f) {
+      angle += (powerslide.get_output(abs_speed) - angle) * handbrake;
     }
+    angle = angle * proc_steer;
+    steer_angle = degrees != nullptr ? angle * k_rads_per_deg : angle;
   }
   car.vehicle.wheels[0].steer_angle = steer_angle;
   car.vehicle.wheels[1].steer_angle = steer_angle;
