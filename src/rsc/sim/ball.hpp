@@ -179,11 +179,12 @@ RS_HD bool car_can_extra_hit(const CarState &state, uint64_t tick_count) {
 RS_HDI bool ball_on_hit(Ball &ball, Car &car, GameMode mode,
                         const MutatorConfig &mut, uint64_t tick_count,
                         const StaticWorldData &world, Vec3A ball_tick_start_vel,
-                        Vec3A car_tick_start_vel, Vec3A &extra_hit_vel) {
+                        Vec3A car_tick_start_vel,
+                        const Mat3A &car_tick_start_basis,
+                        Vec3A &extra_hit_vel) {
   using namespace consts;
   bool has_extra_hit = false;
   BallState &s = ball.state;
-  Vec3A car_forward = rotator_forward(world, car.state.phys.rot_mat.x_axis);
   Vec3A rel_pos = quantize_position_uu(s.phys.pos) -
                   quantize_position_uu(car.state.phys.pos);
   Vec3A rel_vel = ball_tick_start_vel - car_tick_start_vel;
@@ -191,6 +192,8 @@ RS_HDI bool ball_on_hit(Ball &ball, Car &car, GameMode mode,
       min_f32_c(rel_vel.length(), ball::car_hit_impulse::max_delta_vel_uu);
   bool can_accel = car_can_extra_hit(car.state, tick_count);
   if (rel_speed > 0.0f && can_accel) {
+    Vec3A car_forward =
+        rotator_forward(world, tick_start_quat(car_tick_start_basis));
     bool extra_z_scale =
         mode == GameMode::Hoops && car.state.cache.is_on_ground &&
         car.state.phys.rot_mat.z_axis.z >

@@ -84,16 +84,6 @@ RS_HD Mat3A spawn_basis(const StaticWorldData &st, float yaw, bool orange) {
   return game_set_rotation_scalar_columns(q);
 }
 
-RS_HD Vec3A rotator_forward(const StaticWorldData &st, Vec3A forward) {
-  int32_t yaw = rotator_units(forward.y, forward.x);
-  float xy = static_cast<float>(sqrt_f64(
-      static_cast<double>(forward.y * forward.y + forward.x * forward.x)));
-  int32_t pitch = rotator_units(forward.z, xy);
-  float cos_pitch = rotator_sin(st, pitch + k_rotator_quarter_turn);
-  return {cos_pitch * rotator_sin(st, yaw + k_rotator_quarter_turn),
-          cos_pitch * rotator_sin(st, yaw), rotator_sin(st, pitch)};
-}
-
 RS_HD Vec3A dodge_direction(const StaticWorldData &st, Vec3A forward) {
   int32_t yaw = dodge_yaw_units(forward.y, forward.x);
   return {rotator_sin(st, yaw + k_rotator_quarter_turn), rotator_sin(st, yaw),
@@ -148,10 +138,20 @@ RS_HD Vec3A quat_rotate(Quat q, Vec3A v) {
           (cz * w2 + d * v.z) + t * q.z};
 }
 
-RS_HD Vec3A auto_flip_up(const StaticWorldData &st, Quat q) {
+RS_HD Rotator quat_to_rotator(const StaticWorldData &st, Quat q) {
   Mat3A m = mat3a_from_quat(q);
-  return rotator_up_axis(st,
-                         rotator_from_axes(st, m.x_axis, m.y_axis, m.z_axis));
+  return rotator_from_axes(st, m.x_axis, m.y_axis, m.z_axis);
+}
+
+RS_HD Vec3A rotator_forward(const StaticWorldData &st, Quat q) {
+  Rotator r = quat_to_rotator(st, q);
+  float cos_pitch = rotator_sin(st, r.pitch + k_rotator_quarter_turn);
+  return {cos_pitch * rotator_sin(st, r.yaw + k_rotator_quarter_turn),
+          cos_pitch * rotator_sin(st, r.yaw), rotator_sin(st, r.pitch)};
+}
+
+RS_HD Vec3A auto_flip_up(const StaticWorldData &st, Quat q) {
+  return rotator_up_axis(st, quat_to_rotator(st, q));
 }
 
 RS_HD Vec3A quantize_axis_inputs(Vec3A ctrls) {

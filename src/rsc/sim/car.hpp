@@ -1428,8 +1428,8 @@ struct FlipPhase {
 
 RS_HD FlipPhase car_update_jump_and_flip(
     Car &car, RigidBody &rb, const World &w, const MutatorConfig &mut,
-    bool jump_pressed, float forward_speed_uu, const Mat3A &tick_start_basis,
-    Vec3A &jump_force) {
+    bool jump_press, bool auto_flip_starts, float forward_speed_uu,
+    const Mat3A &tick_start_basis, Vec3A &jump_force) {
   CarState &s = car.state;
   bool tick_start_is_flipping = s.is_flipping;
   if (s.cache.is_on_ground) {
@@ -1438,12 +1438,9 @@ RS_HD FlipPhase car_update_jump_and_flip(
     }
     s.is_flipping = false;
   }
-  AutoFlipPress auto_flip = car_resolve_auto_flip_press(
-      car, rb, w, jump_pressed, tick_start_is_flipping);
-  bool jump_press = jump_pressed && !auto_flip.takes_press;
   bool was_is_jumping = s.is_jumping;
   jump_force = car_update_jump(car, rb, mut, jump_press, tick_start_basis);
-  car_update_auto_flip(car, rb, mut, auto_flip.starts, tick_start_basis);
+  car_update_auto_flip(car, rb, mut, auto_flip_starts, tick_start_basis);
   bool prev_is_flipping = s.is_flipping;
   float prev_flip_time = s.flip_time;
   bool flip_ended = car_update_double_jump_or_flip(
@@ -1549,20 +1546,34 @@ RS_HDI bool car_pre_tick_begin(Car &car, World &w, Rng &rng, GameMode mode,
   using namespace consts;
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   CarState &s = car.state;
+  bool reproject =
+      !s.is_demoed && !s.is_auto_flipping && !car_flip_zdamp_active(s);
   if (!car_activate_for_tick(car, rb, *w.s, rng, mode, mut, tick_start_basis,
                              tick_start)) {
     return false;
   }
   car_release_jump_block(s);
+  bool jump_pressed = s.controls.jump && !s.cache.prev_controls.jump;
+  AutoFlipPress auto_flip =
+      car_resolve_auto_flip_press(car, rb, w, jump_pressed, s.is_flipping);
+  bool jump_press = jump_pressed && !auto_flip.takes_press;
+  bool defer_reproject = reproject && jump_press && !s.cache.is_on_ground;
+  if (reproject && !defer_reproject) {
+    reproject_car_velocities(rb);
+  }
   Vec3A forward = quat_rotate(rb.world_quat, {1.0f, 0.0f, 0.0f});
   pre.lin_vel_before_jump = rb.lin_vel;
-  Vec3A vel_uu =
-      car_quantized_drive_velocity(tick_start.vel, pre.lin_vel_before_jump);
-  pre.forward_speed_uu = forward.dot(vel_uu);
-  bool jump_pressed = s.controls.jump && !s.cache.prev_controls.jump;
-  pre.flip = car_update_jump_and_flip(car, rb, w, mut, jump_pressed,
-                                      pre.forward_speed_uu, tick_start_basis,
-                                      pre.jump_force);
+  pre.forward_speed_uu = forward.dot(
+      car_quantized_drive_velocity(tick_start.vel, pre.lin_vel_before_jump));
+  pre.flip = car_update_jump_and_flip(car, rb, w, mut, jump_press,
+                                      auto_flip.starts, pre.forward_speed_uu,
+                                      tick_start_basis, pre.jump_force);
+  if (defer_reproject && rb.lin_vel == pre.lin_vel_before_jump) {
+    reproject_car_velocities(rb);
+    pre.lin_vel_before_jump = rb.lin_vel;
+    pre.forward_speed_uu = forward.dot(
+        car_quantized_drive_velocity(tick_start.vel, pre.lin_vel_before_jump));
+  }
   s.cache.jump_inactive =
       s.is_jumping ? 0.0f : s.cache.jump_inactive + tick_time;
   return true;

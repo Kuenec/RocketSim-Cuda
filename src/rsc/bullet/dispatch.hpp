@@ -426,17 +426,23 @@ RS_HD void finish_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
       push_active(w, cached_idx);
       return;
     }
-    if (m.num_points != 0) {
-      m.refresh_contact_points(w.body(m.body0_idx), w.body(m.body1_idx));
-    }
-    if (fresh != nullptr) {
+    const RigidBody &body0 = w.body(m.body0_idx);
+    const RigidBody &body1 = w.body(m.body1_idx);
+    bool sphere_plane = body0.shape.kind == ShapeKind::Sphere &&
+                        body1.shape.kind == ShapeKind::StaticPlane;
+    if (fresh != nullptr && sphere_plane) {
       m.merge_contact_points(*fresh);
-    } else {
+    }
+    if (m.num_points != 0) {
+      m.refresh_contact_points(body0, body1);
+    }
+    if (fresh == nullptr) {
       for (int i = 0; i < m.num_points; ++i) {
         ManifoldPoint point = m.points[i];
-        callback.contact_processed(point, w.body(m.body0_idx),
-                                   w.body(m.body1_idx));
+        callback.contact_processed(point, body0, body1);
       }
+    } else if (!sphere_plane) {
+      m.merge_contact_points(*fresh);
     }
     active_idx = cached_idx;
   } else if (fresh != nullptr) {

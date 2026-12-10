@@ -667,9 +667,6 @@ RS_HD void front_item_finish(Arena &a, World &w, const StepScratch &sc,
   }
   Car &car = a.cars[item];
   car_copy_tick_start_motion(car, rb);
-  if (!car.state.is_auto_flipping && !car_flip_zdamp_active(car.state)) {
-    reproject_car_velocities(rb);
-  }
   car_apply_flip_zdamp_prepass(car, w, a.mutators.car_mass,
                                sc.tick_start[item].vel);
 }
@@ -1008,7 +1005,8 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
           Vec3A extra_hit_vel;
           if (ball_on_hit(a.ball, a.cars[pa], st.mode, a.mutators, a.tick_count,
                           st.world, sc.ball_tick_start_vel,
-                          sc.tick_start[pa].vel, extra_hit_vel)) {
+                          sc.tick_start[pa].vel, sc.tick_start_basis[pa],
+                          extra_hit_vel)) {
             sc.ball_extra_hits[pa] = {true, a.num_events, extra_hit_vel};
           }
           Vec3A contact_point =
