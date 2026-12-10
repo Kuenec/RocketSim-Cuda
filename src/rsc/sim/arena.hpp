@@ -793,6 +793,7 @@ RS_HDI void arena_tick_vehicle_wheels(Arena &a, StepScratch &sc, World &w,
           sc, w.dyn_body(a.cars[c].vehicle.chassis_body_idx), c);
     }
     car_update_ground_state(a.cars[c]);
+    car_update_jump_rearm(a.cars[c].state);
   }
   lanes.barrier();
   if (mine && contacts > 0) {

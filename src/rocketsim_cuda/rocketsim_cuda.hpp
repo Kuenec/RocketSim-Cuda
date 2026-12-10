@@ -105,6 +105,7 @@ struct CarCache {
   bool has_demoer;
   uint32_t demoer_idx;
   float boost_amount;
+  float jump_elapsed;
 };
 
 struct CarState {

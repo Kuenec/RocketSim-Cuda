@@ -147,6 +147,11 @@ inline constexpr float immediate_force = 875.0f / 3.0f;
 inline constexpr uint32_t min_ticks = 3;
 inline constexpr uint32_t max_ticks = 24;
 inline constexpr uint32_t settled_rearm_ticks = 15;
+inline constexpr float min_hold_time = 0.0249f;
+inline constexpr float ground_reset_pad = 1.0f / 40.0f;
+inline constexpr float ground_rearm_time = min_hold_time + ground_reset_pad;
+inline constexpr float flat_ground_normal_z = 0.707f;
+inline constexpr float jump_block_time = 0.125f;
 inline constexpr float doublejump_max_delay = 1.25f;
 }
 namespace flip {
