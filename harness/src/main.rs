@@ -12,7 +12,7 @@ use std::time::Instant;
 use rocketsim::{BallRotationMode, CarControls, DemoMode, GameMode, Team};
 use rocketsim_test::rlpr::Recording;
 
-use scenario::{Action, Backend, ControlSource, MutatorChange, Scenario};
+use scenario::{Action, Backend, CarStatePath, ControlSource, MutatorChange, Scenario};
 
 enum Command {
     Gate,
@@ -306,6 +306,9 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
                 (scale(300), Action::CarsCollide),
                 (scale(2000), Action::CarsCollide),
                 (scale(2200), Action::CarsOnRoof),
+                (scale(1550), Action::JumpFlags(CarStatePath::Full)),
+                (scale(1650), Action::JumpFlags(CarStatePath::Core)),
+                (scale(1650) + 2, Action::ReseedCars),
                 (scale(900), Action::CarOps),
                 (scale(2100), Action::CarOps),
                 (scale(2500), Action::CarOps),

@@ -91,6 +91,12 @@ pub enum MutatorChange {
 }
 
 #[derive(Clone, Copy)]
+pub enum CarStatePath {
+    Core,
+    Full,
+}
+
+#[derive(Clone, Copy)]
 pub enum Action {
     KickoffSeeded,
     KickoffUnseeded,
@@ -115,6 +121,8 @@ pub enum Action {
     CarsCollide,
     CarsOnRoof,
     CarOnCarInertiaImport,
+    JumpFlags(CarStatePath),
+    ReseedCars,
     CarsOnSideWalls,
     CarsIntoGoalBacks,
     CarOps,
@@ -1423,6 +1431,64 @@ fn apply_action(
                     };
                     arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::JumpFlags(path) => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let our_cars = ours.snapshot(i as u32)?.cars;
+                for (c, &our_state) in our_cars.iter().enumerate().take(scenario.cars.len()) {
+                    let (has_jumped, has_double_jumped, has_flipped) = match rng.below(3) {
+                        0 => (true, false, false),
+                        1 => (false, false, true),
+                        _ => (false, true, false),
+                    };
+                    let up = *arena.get_car_state(c);
+                    match path {
+                        CarStatePath::Core => {
+                            let core = CarCore {
+                                phys: up.phys,
+                                boost: up.boost,
+                                has_jumped,
+                                has_double_jumped,
+                                has_flipped,
+                                is_jumping: false,
+                                jump_ticks: rng.below(4) as u32,
+                                ..CarCore::DEFAULT
+                            };
+                            arena.place_car(c, core);
+                            ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                            arena.refresh_car_contacts(c);
+                            ours.refresh_car_contacts(i as u32, c as u32)?;
+                        }
+                        CarStatePath::Full => {
+                            let jump_ticks = rng.below(16) as u32;
+                            let mut up = up;
+                            up.has_jumped = has_jumped;
+                            up.has_double_jumped = has_double_jumped;
+                            up.has_flipped = has_flipped;
+                            up.is_jumping = false;
+                            up.jump_ticks = jump_ticks;
+                            let mut our = our_state;
+                            our.has_jumped = has_jumped;
+                            our.has_double_jumped = has_double_jumped;
+                            our.has_flipped = has_flipped;
+                            our.is_jumping = false;
+                            our.jump_ticks = jump_ticks;
+                            arena.seed_car_state(c, up);
+                            ours.set_car_state_full(i as u32, c as u32, &our)?;
+                        }
+                    }
+                }
+            }
+        }
+        Action::ReseedCars => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let our_cars = ours.snapshot(i as u32)?.cars;
+                for (c, our_state) in our_cars.iter().enumerate().take(scenario.cars.len()) {
+                    let up = *arena.get_car_state(c);
+                    arena.seed_car_state(c, up);
+                    ours.set_car_state_full(i as u32, c as u32, our_state)?;
                 }
             }
         }
