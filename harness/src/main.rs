@@ -468,6 +468,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(ball_into_walls);
 
+    let mut wheel_seeds = base(
+        "soccar_2v2_wheel_seeds".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    wheel_seeds.arenas = 8;
+    wheel_seeds.ticks = scale(3000);
+    wheel_seeds.seed = 545;
+    wheel_seeds.actions = (0..30)
+        .map(|k| (scale(100) * k + 5, Action::WheelSeeds))
+        .collect();
+    out.push(wheel_seeds);
+
     let mut heatseeker_steering = base(
         "heatseeker_ball_steering".into(),
         GameMode::Heatseeker,

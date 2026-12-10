@@ -131,6 +131,7 @@ pub enum Action {
     CarsIntoGoalBacks,
     BallOnRoof,
     ExtraHitSeeds,
+    WheelSeeds,
     FlipClockImports,
     CarOps,
     SnapshotRoundTrip,
@@ -686,6 +687,26 @@ fn ball_into_walls(rng: &mut SplitMix) -> PhysState {
         rot_mat: random_rot(rng),
         vel: Vec3A::new(vel_x, vel_y, -rng.range(0.0, 1500.0)),
         ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
+    }
+}
+
+fn random_wheel_normals(rng: &mut SplitMix) -> [Option<Vec3A>; 4] {
+    std::array::from_fn(|_| {
+        (rng.below(3) != 0).then(|| {
+            Vec3A::new(
+                rng.range(-0.6, 0.6),
+                rng.range(-0.6, 0.6),
+                rng.range(0.3, 1.0),
+            )
+            .normalize()
+        })
+    })
+}
+
+fn ffi_wheel_normals(normals: &[Option<Vec3A>; 4]) -> ffi::WorldWheelNormals {
+    ffi::WorldWheelNormals {
+        has_normal: normals.map(|n| n.is_some()),
+        normal: normals.map(|n| to_ffi_vec(n.unwrap_or(Vec3A::ZERO))),
     }
 }
 
@@ -1678,6 +1699,74 @@ fn apply_action(
                         ours.set_car_state_full(a, 0, &our)?;
                     }
                     _ => {}
+                }
+            }
+        }
+        Action::WheelSeeds => {
+            let mut non_finite = ffi_wheel_normals(&[None; 4]);
+            non_finite.has_normal[0] = true;
+            non_finite.normal[0].x = f32::NAN;
+            if ours.seed_car_world_wheel_normals(0, 0, &non_finite).is_ok() {
+                return Err("a non-finite world wheel normal was accepted".into());
+            }
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let a = i as u32;
+                for c in 0..scenario.cars.len() {
+                    let car = c as u32;
+                    let choice = rng.below(12);
+                    let normals = match choice {
+                        2 => [None; 4],
+                        3 => [Some(Vec3A::X), Some(-Vec3A::X), None, None],
+                        _ => random_wheel_normals(rng),
+                    };
+                    if choice == 4 {
+                        arena.respawn_car(c);
+                        ours.respawn_car(a, car)?;
+                        arena.refresh_car_sticky_gate(c);
+                        ours.refresh_car_sticky_gate(a, car)?;
+                        continue;
+                    }
+                    if choice == 10 {
+                        arena.respawn_car(c);
+                        ours.respawn_car(a, car)?;
+                        let mut up = *arena.get_car_state(c);
+                        up.phys.pos.z = 17.0;
+                        arena.seed_car_state(c, up);
+                        let mut our = ours.snapshot(a)?.cars[c];
+                        our.phys.pos.z = 17.0;
+                        ours.set_car_state_full(a, car, &our)?;
+                    }
+                    arena.seed_car_world_wheel_normals(c, normals);
+                    ours.seed_car_world_wheel_normals(a, car, &ffi_wheel_normals(&normals))?;
+                    match choice {
+                        5 => {
+                            let up = *arena.get_car_state(c);
+                            arena.seed_car_state(c, up);
+                            let our = ours.snapshot(a)?.cars[c];
+                            ours.set_car_state_full(a, car, &our)?;
+                        }
+                        6 => {
+                            arena.refresh_car_contact_state(c);
+                            ours.refresh_car_contact_state(a, car)?;
+                        }
+                        7 => {
+                            arena.refresh_car_contacts(c);
+                            ours.refresh_car_contacts(a, car)?;
+                        }
+                        8 => {
+                            arena.reset_car_transient_contacts(c);
+                            ours.reset_car_transient_contacts(a, car)?;
+                        }
+                        9 => {
+                            arena.demolish_car(c);
+                            ours.demolish_car(a, car)?;
+                        }
+                        11 => {
+                            arena.refresh_car_sticky_gate(c);
+                            ours.refresh_car_sticky_gate(a, car)?;
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
