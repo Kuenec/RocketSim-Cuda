@@ -115,6 +115,19 @@ RS_HD Mat3A game_set_rotation_scalar_columns(Quat q) {
                           {xz + wy, yz - wx, 1.0f - (xx + yy)});
 }
 
+RS_HD Mat3A rot_mat_from_quat(Quat q) {
+  float n = sqrt_f32(((q.w * q.w + q.x * q.x) + q.y * q.y) + q.z * q.z);
+  float s = n > 0.0f ? 1.0f / n : 1.0f;
+  float w = q.w * s, x = q.x * s, y = q.y * s, z = q.z * s;
+  return Mat3A::from_cols({1.0f - 2.0f * (y * y + z * z),
+                           2.0f * (x * y + w * z), 2.0f * (x * z - w * y)},
+                          {2.0f * (x * y - w * z),
+                           1.0f - 2.0f * (x * x + z * z),
+                           2.0f * (y * z + w * x)},
+                          {2.0f * (x * z + w * y), 2.0f * (y * z - w * x),
+                           1.0f - 2.0f * (x * x + y * y)});
+}
+
 RS_HD Quat game_quat_normalize_scalar(Quat q, float min_len_sq) {
   float len_sq = ((q.x * q.x + q.y * q.y) + q.z * q.z) + q.w * q.w;
   if (!(len_sq > min_len_sq)) {

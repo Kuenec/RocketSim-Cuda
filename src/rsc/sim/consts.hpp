@@ -449,24 +449,21 @@ RS_HD const LinearPieceCurve<5> &ball_car_extra_impulse_factor() {
   static constexpr LinearPieceCurve<5> c = LinearPieceCurve<5>::make(pts);
   return c;
 }
-RS_HD const LinearPieceCurve<3> &bump_vel_amount_ground() {
-  static constexpr float pts[3][2] = {{0.0f, 150.0f / 180.0f},
-                                      {1400.0f, 200000.0f / 180.0f},
-                                      {2200.0f, 275000.0f / 180.0f}};
+RS_HD const LinearPieceCurve<3> &bump_impulse_ground() {
+  static constexpr float pts[3][2] = {
+      {0.0f, 150.0f}, {1400.0f, 200000.0f}, {2200.0f, 275000.0f}};
   static constexpr LinearPieceCurve<3> c = LinearPieceCurve<3>::make(pts);
   return c;
 }
-RS_HD const LinearPieceCurve<3> &bump_vel_amount_air() {
-  static constexpr float pts[3][2] = {{0.0f, 150.0f / 180.0f},
-                                      {1400.0f, 250000.0f / 180.0f},
-                                      {2200.0f, 350000.0f / 180.0f}};
+RS_HD const LinearPieceCurve<3> &bump_impulse_air() {
+  static constexpr float pts[3][2] = {
+      {0.0f, 150.0f}, {1400.0f, 250000.0f}, {2200.0f, 350000.0f}};
   static constexpr LinearPieceCurve<3> c = LinearPieceCurve<3>::make(pts);
   return c;
 }
-RS_HD const LinearPieceCurve<3> &bump_upward_vel_amount() {
-  static constexpr float pts[3][2] = {{0.0f, 50.0f / 180.0f},
-                                      {1400.0f, 50000.0f / 180.0f},
-                                      {2200.0f, 75000.0f / 180.0f}};
+RS_HD const LinearPieceCurve<3> &bump_impulse_up() {
+  static constexpr float pts[3][2] = {
+      {0.0f, 50.0f}, {1400.0f, 50000.0f}, {2200.0f, 75000.0f}};
   static constexpr LinearPieceCurve<3> c = LinearPieceCurve<3>::make(pts);
   return c;
 }

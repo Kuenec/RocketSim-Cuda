@@ -431,6 +431,19 @@ RS_HD void quantize_body_rotations(RigidBody *const *bodies, uint32_t n) {
 
 #endif
 
+RS_HD Quat tick_start_quat(const Mat3A &tick_start_basis) {
+  return quant::quantize_quat(game_basis_rotation(tick_start_basis));
+}
+
+RS_HD Mat3A demolished_rot_mat(const Mat3A &tick_start_basis) {
+  return rot_mat_from_quat(tick_start_quat(tick_start_basis));
+}
+
+RS_HD Vec3A tick_start_up_axis(const StaticWorldData &st,
+                               const Mat3A &tick_start_basis) {
+  return auto_flip_up(st, tick_start_quat(tick_start_basis));
+}
+
 RS_HD void quantize_body_own_rotation(RigidBody &body) {
   if (body.collision_flags & k_flag_no_angular_motion) {
     return;

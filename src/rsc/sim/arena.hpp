@@ -486,8 +486,9 @@ RS_HD void arena_update_tile_flags(Arena &a) {
   }
 }
 
-RS_HDN void arena_on_car_car(Arena &a, uint32_t car_1, uint32_t car_2,
-                             const ContactRecord &record) {
+RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
+                             const Mat3A *tick_start_basis, uint32_t car_1,
+                             uint32_t car_2, const ContactRecord &record) {
   using namespace consts;
   for (int pass = 0; pass < 2; ++pass) {
     bool is_swapped = pass == 1;
@@ -544,6 +545,8 @@ RS_HDN void arena_on_car_car(Arena &a, uint32_t car_1, uint32_t car_2,
     Vec3A contact_point =
         (is_swapped ? record.pos_world_on_b : record.pos_world_on_a) * bt_to_uu;
     if (is_demo) {
+      victim.state.phys.rot_mat =
+          demolished_rot_mat(tick_start_basis[victim_idx]);
       car_demolish(victim, a.mutators.respawn_delay);
       victim.state.cache.demo_tick = a.tick_count;
       victim.state.cache.demoer_idx = static_cast<int32_t>(attacker_idx);
@@ -564,18 +567,17 @@ RS_HDN void arena_on_car_car(Arena &a, uint32_t car_1, uint32_t car_2,
       float attacker_speed = min_f32_c(as.phys.vel.length(), 2200.0f);
       Vec3A impulse;
       if (ground_hit) {
-        float base =
-            curves::bump_vel_amount_ground().get_output(attacker_speed);
-        float upward =
-            curves::bump_upward_vel_amount().get_output(attacker_speed);
-        Vec3A hit_up = vs.phys.rot_mat.z_axis;
+        float base = curves::bump_impulse_ground().get_output(attacker_speed);
+        float upward = curves::bump_impulse_up().get_output(attacker_speed);
+        Vec3A hit_up = tick_start_up_axis(world, tick_start_basis[victim_idx]);
         impulse = (vel_dir * base) + (hit_up * upward);
       } else {
         impulse =
-            vel_dir * curves::bump_vel_amount_air().get_output(attacker_speed);
+            vel_dir * curves::bump_impulse_air().get_output(attacker_speed);
       }
       victim.vel_impulse_cache +=
-          impulse * a.mutators.bump_force_scale * uu_to_bt;
+          ((impulse * a.mutators.bump_force_scale) * uu_to_bt) *
+          (1.0f / a.mutators.car_mass);
     }
     attacker.state.bump_cooldown_timer =
         a.mutators.bump_cooldown_time + tick_time * 0.5f;
@@ -904,7 +906,7 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
           arena_push_event(a, ArenaEventKind::CarHitBall, pa, 0, false,
                            contact_point, extra_hit_vel);
         } else if (ub == UserInfoType::Car) {
-          arena_on_car_car(a, pa, pb, c);
+          arena_on_car_car(a, st.world, sc.tick_start_basis, pa, pb, c);
         } else {
           arena_push_event(a, ArenaEventKind::CarHitWorld, pa, 0, false,
                            c.pos_world_on_b * bt_to_uu, c.normal_world_on_b);
