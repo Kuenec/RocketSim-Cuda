@@ -388,28 +388,42 @@ RS_HD void quantize_body_rotation(RigidBody &body, Quat rot) {
 
 #ifdef RSC_HOST_LANES
 
+struct QuantizedRotationLanes {
+  QuatLanes rots;
+  int exact_bits;
+};
+
+inline QuantizedRotationLanes
+quantize_basis_rotation_lanes(const Mat3A *const *bases, uint32_t count) {
+  const Mat3A *padded[k_lane_count];
+  for (uint32_t lane = 0; lane < k_lane_count; ++lane) {
+    padded[lane] = bases[lane < count ? lane : count - 1];
+  }
+  LaneMask exact = LaneMask::all_set();
+  QuatLanes rots = quant::quantize_quat_lanes(
+      game_basis_rotation_lanes(
+          BasisLanes::gather(*padded[0], *padded[1], *padded[2], *padded[3]),
+          exact),
+      exact);
+  return {rots, exact.bits()};
+}
+
 inline void quantize_body_rotations(RigidBody *const *bodies, uint32_t n) {
   for (uint32_t first = 0; first < n; first += k_lane_count) {
     uint32_t count = n - first < k_lane_count ? n - first : k_lane_count;
     const Mat3A *bases[k_lane_count];
-    for (uint32_t lane = 0; lane < k_lane_count; ++lane) {
-      uint32_t source = lane < count ? lane : count - 1;
-      bases[lane] = &bodies[first + source]->world_trans.matrix3;
+    for (uint32_t lane = 0; lane < count; ++lane) {
+      bases[lane] = &bodies[first + lane]->world_trans.matrix3;
     }
-    LaneMask exact = LaneMask::all_set();
-    QuatLanes rot_lanes = quant::quantize_quat_lanes(
-        game_basis_rotation_lanes(
-            BasisLanes::gather(*bases[0], *bases[1], *bases[2], *bases[3]),
-            exact),
-        exact);
+    QuantizedRotationLanes quantized =
+        quantize_basis_rotation_lanes(bases, count);
     Quat rots[k_lane_count];
     Mat3A columns[k_lane_count];
-    rot_lanes.scatter(rots);
-    game_rotation_columns_lanes(rot_lanes).scatter(columns);
-    int exact_bits = exact.bits();
+    quantized.rots.scatter(rots);
+    game_rotation_columns_lanes(quantized.rots).scatter(columns);
     for (uint32_t lane = 0; lane < count; ++lane) {
       RigidBody &body = *bodies[first + lane];
-      if ((exact_bits >> lane) & 1) {
+      if ((quantized.exact_bits >> lane) & 1) {
         Affine3A trans = body.world_trans;
         trans.matrix3 = columns[lane];
         body.set_world_trans_and_rot(trans, rots[lane]);
@@ -439,6 +453,34 @@ RS_HD void quantize_body_rotations(RigidBody *const *bodies, uint32_t n) {
 RS_HD Quat tick_start_quat(const Mat3A &tick_start_basis) {
   return quant::quantize_quat(game_basis_rotation(tick_start_basis));
 }
+
+#ifdef RSC_HOST_LANES
+
+inline void tick_start_quats(const Mat3A *const *bases, uint32_t n,
+                             Quat *rots) {
+  for (uint32_t first = 0; first < n; first += k_lane_count) {
+    uint32_t count = n - first < k_lane_count ? n - first : k_lane_count;
+    QuantizedRotationLanes quantized =
+        quantize_basis_rotation_lanes(bases + first, count);
+    Quat lane_rots[k_lane_count];
+    quantized.rots.scatter(lane_rots);
+    for (uint32_t lane = 0; lane < count; ++lane) {
+      rots[first + lane] = ((quantized.exact_bits >> lane) & 1)
+                               ? lane_rots[lane]
+                               : tick_start_quat(*bases[first + lane]);
+    }
+  }
+}
+
+#else
+
+RS_HD void tick_start_quats(const Mat3A *const *bases, uint32_t n, Quat *rots) {
+  for (uint32_t i = 0; i < n; ++i) {
+    rots[i] = tick_start_quat(*bases[i]);
+  }
+}
+
+#endif
 
 RS_HD Mat3A demolished_rot_mat(const Mat3A &tick_start_basis) {
   return rot_mat_from_quat(tick_start_quat(tick_start_basis));

@@ -748,14 +748,26 @@ RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
     dynamics_predict_bodies(a.phys, consts::tick_time,
                             arena_ball_damping(st.mode), PredictedBodies::Cars);
   }
+  uint32_t running[k_max_cars];
+  const Mat3A *bases[k_max_cars];
+  uint32_t num_running = 0;
   for (uint32_t k = 0; k < a.num_cars; ++k) {
     uint32_t c = a.car_update_order[k];
-    if (!sc.vehicle_run[c]) {
-      continue;
+    if (sc.vehicle_run[c]) {
+      running[num_running] = c;
+      bases[num_running] =
+          &w.dyn_body(a.cars[c].rigid_body_idx).world_trans.matrix3;
+      ++num_running;
     }
+  }
+  Quat tick_start_rots[k_max_cars];
+  tick_start_quats(bases, num_running, tick_start_rots);
+  for (uint32_t k = 0; k < num_running; ++k) {
+    uint32_t c = running[k];
     car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
-                        sc.tick_start[c].vel, sc.tick_start_basis,
-                        precast ? sc.rays[c] : nullptr, nullptr);
+                        sc.tick_start[c].vel, tick_start_rots[k],
+                        sc.tick_start_basis, precast ? sc.rays[c] : nullptr,
+                        nullptr);
     if (!sc.was_on_ground[c] && a.cars[c].state.cache.is_on_ground) {
       arena_push_car_landed(a, c);
     }
@@ -947,10 +959,12 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
                                              sc.tick_start[c], sc.pre_ticks[c]);
       arena_predict_car_body(st, a, c);
       if (sc.vehicle_run[c]) {
-        car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
-                            sc.tick_start[c].vel, sc.tick_start_basis,
-                            sc.rays[c],
-                            per_wheel ? &sc.real_throttle[c] : nullptr);
+        car_pre_tick_finish(
+            a.cars[c], w, a.mutators, sc.pre_ticks[c], sc.tick_start[c].vel,
+            tick_start_quat(
+                w.dyn_body(a.cars[c].rigid_body_idx).world_trans.matrix3),
+            sc.tick_start_basis, sc.rays[c],
+            per_wheel ? &sc.real_throttle[c] : nullptr);
       }
     }
   } else if (lanes.leader()) {
