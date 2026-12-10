@@ -474,29 +474,45 @@ RS_HD void shape_quad_raycast(const World &w, const Shape &shape,
     if (ray_mask == 0) {
       return;
     }
-    Vec4 dist = (dx * dx + dy * dy + dz * dz).sqrt();
-    Vec4 inv_dist = one / dist;
-    Vec4 dirx = dx * inv_dist;
-    Vec4 diry = dy * inv_dist;
-    Vec4 dirz = dz * inv_dist;
-    Vec3A n = plane.plane_normal;
-    Vec4 dir_align = dirx * n.x + diry * n.y + dirz * n.z;
-    BVec4 align_mask = dir_align.abs().cmpge(Vec4::splat(k_f32_epsilon));
-    if (!align_mask.any()) {
-      return;
+    Vec3A n = plane.ray_normal;
+    Vec4 hf;
+    uint32_t hit_mask = 0;
+    switch (plane.ray_fraction) {
+    case PlaneRayFraction::UnitDirection: {
+      Vec4 dist = (dx * dx + dy * dy + dz * dz).sqrt();
+      Vec4 inv_dist = one / dist;
+      Vec4 dirx = dx * inv_dist;
+      Vec4 diry = dy * inv_dist;
+      Vec4 dirz = dz * inv_dist;
+      Vec4 dir_align = dirx * n.x + diry * n.y + dirz * n.z;
+      BVec4 align_mask = dir_align.abs().cmpge(Vec4::splat(k_f32_epsilon));
+      if (!align_mask.any()) {
+        return;
+      }
+      Vec4 normal_start = sx * n.x + sy * n.y + sz * n.z;
+      Vec4 tt = -normal_start / dir_align;
+      BVec4 t_mask = tt.cmpge(Vec4::splat(0.0f)) & tt.cmplt(dist);
+      hit_mask =
+          ray_mask & (align_mask & t_mask).bitmask() & cb.result->active_rays;
+      hf = tt / dist;
+      break;
     }
-    Vec4 normal_start = sx * n.x + sy * n.y + sz * n.z;
-    Vec4 tt = -normal_start / dir_align;
-    BVec4 t_mask = tt.cmpge(Vec4::splat(0.0f)) & tt.cmplt(dist);
-    uint32_t hit_mask =
-        ray_mask & (align_mask & t_mask).bitmask() & cb.result->active_rays;
+    case PlaneRayFraction::PlaneOffset: {
+      Vec4 numer = (sy * n.y + sx * n.x) + sz * n.z;
+      Vec4 denom = -((dy * n.y + dx * n.x) + dz * n.z);
+      Vec4 eps = Vec4::splat(k_f32_epsilon);
+      BVec4 valid = eps.cmplt(denom) & eps.cmplt(numer) & numer.cmple(denom);
+      hit_mask = ray_mask & valid.bitmask() & cb.result->active_rays;
+      hf = numer / denom;
+      break;
+    }
+    }
     if (hit_mask == 0) {
       return;
     }
-    Vec4 hf = tt / dist;
     for (int i = 0; i < 4; ++i) {
       if (hit_mask & (1u << i)) {
-        cb.report_hit(plane.plane_normal, hf[i], i);
+        cb.report_hit(n, hf[i], i);
       }
     }
     return;
@@ -919,19 +935,33 @@ RS_HD void single_ray_test_shape(const World &w, const RigidBody &co,
                          cb.hit_fraction)) {
       return;
     }
-    float dist = sqrt_f32(dx * dx + dy * dy + dz * dz);
-    float inv_dist = 1.0f / dist;
-    Vec3A n = plane.plane_normal;
-    float dir_align =
-        dx * inv_dist * n.x + dy * inv_dist * n.y + dz * inv_dist * n.z;
-    if (!(abs_f32(dir_align) >= k_f32_epsilon)) {
+    Vec3A n = plane.ray_normal;
+    switch (plane.ray_fraction) {
+    case PlaneRayFraction::UnitDirection: {
+      float dist = sqrt_f32(dx * dx + dy * dy + dz * dz);
+      float inv_dist = 1.0f / dist;
+      float dir_align =
+          dx * inv_dist * n.x + dy * inv_dist * n.y + dz * inv_dist * n.z;
+      if (!(abs_f32(dir_align) >= k_f32_epsilon)) {
+        return;
+      }
+      float normal_start =
+          from_local.x * n.x + from_local.y * n.y + from_local.z * n.z;
+      float tt = -normal_start / dir_align;
+      if (tt >= 0.0f && tt < dist) {
+        cb.report_hit(n, tt / dist, 0);
+      }
       return;
     }
-    float normal_start =
-        from_local.x * n.x + from_local.y * n.y + from_local.z * n.z;
-    float tt = -normal_start / dir_align;
-    if (tt >= 0.0f && tt < dist) {
-      cb.report_hit(plane.plane_normal, tt / dist, 0);
+    case PlaneRayFraction::PlaneOffset: {
+      float numer =
+          (from_local.y * n.y + from_local.x * n.x) + from_local.z * n.z;
+      float denom = -((dy * n.y + dx * n.x) + dz * n.z);
+      if (denom > k_f32_epsilon && numer > k_f32_epsilon && numer <= denom) {
+        cb.report_hit(n, numer / denom, 0);
+      }
+      return;
+    }
     }
     return;
   }

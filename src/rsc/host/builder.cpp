@@ -859,9 +859,17 @@ void HostStatic::build_statics(const MeshLibrary &library) {
       }
       Vec3A pos_bt = pos_uu * uu_to_bt;
       Affine3A trans{Mat3A::identity(), pos_bt};
-      entries.push_back({Shape::make_plane(StaticPlaneShape::make(
-                             trans, normal, contact_frame)),
-                         pos_bt, has_group, group, UserInfoType::None, 0});
+      StaticPlaneShape plane =
+          StaticPlaneShape::make(trans, normal, contact_frame);
+      if (mode == GameMode::Soccar) {
+        plane.ray_fraction = PlaneRayFraction::PlaneOffset;
+        if (normal.x < -0.5f) {
+          plane.ray_normal = {u32_to_f32(0xbf7fffffu), 0.0f,
+                              u32_to_f32(0x34400000u)};
+        }
+      }
+      entries.push_back({Shape::make_plane(plane), pos_bt, has_group, group,
+                         UserInfoType::None, 0});
     };
     bool is_dropshot = mode == GameMode::Dropshot;
     add_plane({0.0f, 0.0f, arena_aabb.min.z}, {0.0f, 0.0f, 1.0f}, is_dropshot,

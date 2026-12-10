@@ -121,8 +121,12 @@ RS_HD Mat3A plane_contact_basis(PlaneContactFrame frame) {
   return Mat3A::identity();
 }
 
+enum class PlaneRayFraction : uint8_t { UnitDirection, PlaneOffset };
+
 struct StaticPlaneShape {
   Vec3A plane_normal;
+  Vec3A ray_normal;
+  PlaneRayFraction ray_fraction;
   bool is_single_axis;
   int single_axis_idx;
   bool single_axis_backwards;
@@ -153,6 +157,8 @@ struct StaticPlaneShape {
                 static_cast<int>(sig.z);
     StaticPlaneShape s;
     s.plane_normal = normal;
+    s.ray_normal = normal;
+    s.ray_fraction = PlaneRayFraction::UnitDirection;
     s.contact_frame = contact_frame;
     if (count == 1) {
       int axis = normal.abs().max_position();
