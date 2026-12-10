@@ -1244,6 +1244,9 @@ uint32_t arena_add_car(const HostStatic &st, Arena &a, const CarSpec &spec) {
               mut.car_spawn_boost_amount);
   w.dyn_body(body_idx).user_pointer = idx;
   a.num_cars += 1;
+  for (uint32_t c = 0; c < a.num_cars; ++c) {
+    a.ball_extra_hit_order[c] = static_cast<uint8_t>(c);
+  }
   a.ball_only = false;
   return idx;
 }

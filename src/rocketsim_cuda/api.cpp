@@ -1363,24 +1363,34 @@ void ArenaBatch::seed_car_world_wheel_normals(
   impl_->apply(arena, op);
 }
 
+static bool car_order_permutation(std::span<const uint32_t> car_order,
+                                  uint32_t num_cars, uint8_t *out) {
+  if (car_order.size() != num_cars) {
+    return false;
+  }
+  bool seen[rsc::k_max_cars] = {};
+  for (size_t k = 0; k < car_order.size(); ++k) {
+    uint32_t car = car_order[k];
+    if (car >= num_cars || seen[car]) {
+      return false;
+    }
+    seen[car] = true;
+    out[k] = static_cast<uint8_t>(car);
+  }
+  return true;
+}
+
 bool ArenaBatch::restore_dynamic_proxy_order(
     uint32_t arena, std::span<const uint32_t> car_order,
     uint32_t ball_position) {
   Impl &im = *impl_;
   im.check_arena(arena);
-  if (car_order.size() != im.num_cars || ball_position > car_order.size()) {
-    return false;
-  }
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::RestoreDynamicProxyOrder;
-  bool seen[rsc::k_max_cars] = {};
-  for (size_t k = 0; k < car_order.size(); ++k) {
-    uint32_t car = car_order[k];
-    if (car >= im.num_cars || seen[car]) {
-      return false;
-    }
-    seen[car] = true;
-    op.proxy_order.car_order[k] = static_cast<uint8_t>(car);
+  if (ball_position > car_order.size() ||
+      !car_order_permutation(car_order, im.num_cars,
+                             op.proxy_order.car_order)) {
+    return false;
   }
   op.proxy_order.ball_position = static_cast<uint8_t>(ball_position);
   size_t phys = offsetof(rsc::Arena, phys);
@@ -1391,6 +1401,19 @@ bool ArenaBatch::restore_dynamic_proxy_order(
   im.read_raw(arena, phys + offsetof(rsc::ArenaPhysics, pair_order_closed),
               sizeof(closed), &closed);
   if (num_manifolds != 0 || closed) {
+    return false;
+  }
+  im.apply(arena, op);
+  return true;
+}
+
+bool ArenaBatch::restore_ball_extra_hit_order(
+    uint32_t arena, std::span<const uint32_t> car_order) {
+  Impl &im = *impl_;
+  im.check_arena(arena);
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::RestoreBallExtraHitOrder;
+  if (!car_order_permutation(car_order, im.num_cars, op.ball_extra_hit_order)) {
     return false;
   }
   im.apply(arena, op);

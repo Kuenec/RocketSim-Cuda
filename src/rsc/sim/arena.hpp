@@ -69,6 +69,7 @@ struct Arena {
   ArenaPhysics phys;
   Ball ball;
   uint32_t num_cars;
+  uint8_t ball_extra_hit_order[k_max_cars];
   Car cars[k_max_cars];
   uint64_t tick_count;
   bool ball_only;
@@ -224,6 +225,12 @@ struct WheelImpulse {
   Vec3A ang;
 };
 
+struct BallExtraHit {
+  bool pending;
+  uint32_t event;
+  Vec3A velocity_uu;
+};
+
 struct StepScratch {
   bool was_on_ground[k_max_cars];
   bool vehicle_run[k_max_cars];
@@ -231,6 +238,7 @@ struct StepScratch {
   Mat3A tick_start_basis[k_max_cars];
   CarTickStart tick_start[k_max_cars];
   Vec3A ball_tick_start_vel;
+  BallExtraHit ball_extra_hits[k_max_cars];
   WheelImpulse wheel_impulses[k_max_cars][k_num_wheels];
   Aabb body_aabbs[k_max_dyn_bodies];
   VehicleHit rays[k_max_cars][k_num_wheels];
@@ -915,6 +923,23 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
   }
 }
 
+RS_HD void arena_apply_ball_extra_hits(Arena &a, const StepScratch &sc,
+                                       RigidBody &ball_rb) {
+  using namespace consts;
+  for (uint32_t k = 0; k < a.num_cars; ++k) {
+    const BallExtraHit &hit = sc.ball_extra_hits[a.ball_extra_hit_order[k]];
+    if (!hit.pending) {
+      continue;
+    }
+    Vec3A before = ball_rb.lin_vel;
+    ball_rb.add_linear_impulse(
+        (hit.velocity_uu * uu_to_bt) * ball_rb.get_mass(), true, false);
+    if (hit.event < a.num_events) {
+      a.events[hit.event].vec = (ball_rb.lin_vel - before) * bt_to_uu;
+    }
+  }
+}
+
 RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
                                StepScratch &sc) {
   using namespace consts;
@@ -928,6 +953,9 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
                        contact_point, r.normal);
     }
   } else {
+    for (uint32_t c = 0; c < a.num_cars; ++c) {
+      sc.ball_extra_hits[c].pending = false;
+    }
     for (int i = 0; i < sc.num_records; ++i) {
       ContactRecord c = sc.records[i];
       const RigidBody &rb_a = w.body(c.a);
@@ -938,16 +966,16 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
       uint32_t pb = rb_b.user_pointer;
       if (ua == UserInfoType::Car) {
         if (ub == UserInfoType::Ball) {
-          RigidBody &brb = w.dyn_body(a.ball.rigid_body_idx);
-          Vec3A vel_before = brb.lin_vel;
-          ball_on_hit(a.ball, a.cars[pa], st.mode, a.mutators, a.tick_count,
-                      brb, st.world, sc.ball_tick_start_vel,
-                      sc.tick_start[pa].vel);
+          Vec3A extra_hit_vel;
+          if (ball_on_hit(a.ball, a.cars[pa], st.mode, a.mutators, a.tick_count,
+                          st.world, sc.ball_tick_start_vel,
+                          sc.tick_start[pa].vel, extra_hit_vel)) {
+            sc.ball_extra_hits[pa] = {true, a.num_events, extra_hit_vel};
+          }
           Vec3A contact_point =
               (c.is_swap ? c.pos_world_on_a : c.pos_world_on_b) * bt_to_uu;
-          Vec3A extra_hit_vel = (brb.lin_vel - vel_before) * bt_to_uu;
           arena_push_event(a, ArenaEventKind::CarHitBall, pa, 0, false,
-                           contact_point, extra_hit_vel);
+                           contact_point, Vec3A::zero());
         } else if (ub == UserInfoType::Car) {
           arena_on_car_car(a, st.world, sc.tick_start_basis, sc.tick_start, pa,
                            pb, c);
@@ -970,6 +998,7 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
       }
     }
     arena_update_world_contact_normal(a, sc);
+    arena_apply_ball_extra_hits(a, sc, w.dyn_body(a.ball.rigid_body_idx));
   }
 }
 

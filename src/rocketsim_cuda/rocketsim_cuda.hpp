@@ -559,6 +559,8 @@ public:
   bool restore_dynamic_proxy_order(uint32_t arena,
                                    std::span<const uint32_t> car_order,
                                    uint32_t ball_position);
+  bool restore_ball_extra_hit_order(uint32_t arena,
+                                    std::span<const uint32_t> car_order);
   void clear_persistent_manifolds(uint32_t arena);
   void set_ball_state(uint32_t arena, const BallState &state);
   void sleep_ball(uint32_t arena);

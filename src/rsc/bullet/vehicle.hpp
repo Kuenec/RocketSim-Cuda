@@ -463,8 +463,8 @@ struct VehicleRL {
       hit.body_idx = static_cast<uint32_t>(idx);
       hit.point = point;
       hit.normal = normal;
-      if (w.body(hit.body_idx).is_static_obj() && hit.normal.z > 0.999f &&
-          abs_f32(point.z) < 1.0e-3f) {
+      if (w.body(hit.body_idx).is_static_obj() &&
+          hit.normal == Vec3A{0.0f, 0.0f, 1.0f} && abs_f32(point.z) < 1.0e-3f) {
         constexpr float eps = 1.1920929e-7f;
         float denom = -(to.z - from.z);
         float numer = from.z;

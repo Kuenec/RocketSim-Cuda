@@ -437,6 +437,15 @@ int rsc_batch_restore_dynamic_proxy_order(RscBatch *batch, uint32_t arena,
   });
 }
 
+int rsc_batch_restore_ball_extra_hit_order(RscBatch *batch, uint32_t arena,
+                                           const uint32_t *car_order,
+                                           uint32_t num_cars, bool *restored) {
+  return guarded([&] {
+    *restored = batch->batch->restore_ball_extra_hit_order(
+        arena, {car_order, num_cars});
+  });
+}
+
 int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena) {
   return guarded([&] { batch->batch->clear_persistent_manifolds(arena); });
 }

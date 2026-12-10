@@ -176,11 +176,12 @@ RS_HD bool car_can_extra_hit(const CarState &state, uint64_t tick_count) {
   return last > tick_count || tick_count - last > 1;
 }
 
-RS_HDI void ball_on_hit(Ball &ball, Car &car, GameMode mode,
+RS_HDI bool ball_on_hit(Ball &ball, Car &car, GameMode mode,
                         const MutatorConfig &mut, uint64_t tick_count,
-                        RigidBody &rb, const StaticWorldData &world,
-                        Vec3A ball_tick_start_vel, Vec3A car_tick_start_vel) {
+                        const StaticWorldData &world, Vec3A ball_tick_start_vel,
+                        Vec3A car_tick_start_vel, Vec3A &extra_hit_vel) {
   using namespace consts;
+  bool has_extra_hit = false;
   BallState &s = ball.state;
   Vec3A car_forward = rotator_forward(world, car.state.phys.rot_mat.x_axis);
   Vec3A rel_pos = quantize_position_uu(s.phys.pos) -
@@ -202,12 +203,11 @@ RS_HDI void ball_on_hit(Ball &ball, Car &car, GameMode mode,
     constexpr float adjust = 1.0f - ball::car_hit_impulse::forward_scale;
     Vec3A forward_adjustment = car_forward * hit_dir.dot(car_forward) * adjust;
     hit_dir = ue3_safe_normal(hit_dir - forward_adjustment);
-    Vec3A added =
+    extra_hit_vel =
         hit_dir * rel_speed *
         curves::ball_car_extra_impulse_factor().get_output(rel_speed) *
         mut.ball_hit_extra_force_scale;
-    Vec3A impulse = (added * uu_to_bt) * rb.get_mass();
-    rb.add_linear_impulse(impulse, true, false);
+    has_extra_hit = true;
     car.state.has_last_extra_hit_tick = true;
     car.state.last_extra_hit_tick = tick_count;
     car.state.cache.has_previous_extra_hit = false;
@@ -243,6 +243,7 @@ RS_HDI void ball_on_hit(Ball &ball, Car &car, GameMode mode,
     s.ds_info.y_target_dir =
         static_cast<int8_t>(static_cast<int>(car.info.team) * -2 + 1);
   }
+  return has_extra_hit;
 }
 
 RS_HD void ball_on_world_hit(Ball &ball, RigidBody &rb, GameMode mode,
