@@ -430,7 +430,7 @@ struct VehicleRL {
     r.collision_filter_group |= k_group_dropshot_floor;
     r.min_hit_dist_sq = min_hit_dist_sq;
     r.active_rays = active_rays;
-    grid_ray_test(w, from, to, r);
+    wheel_ray_test(w, from, to, r);
     return r;
   }
 
@@ -610,7 +610,7 @@ struct VehicleRL {
                 -1,
                 Vec3A::zero(),
                 Vec3A::zero()};
-    lane_grid_ray_test(w, source, target, lanes, r);
+    lane_wheel_ray_test(w, source, target, lanes, r);
     hit = vehicle_hit(w, r.collision_obj_idx, r.hit_point_world,
                       r.hit_normal_world, source, target);
   }

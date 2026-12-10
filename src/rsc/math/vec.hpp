@@ -79,6 +79,12 @@ struct BVec3 {
     return static_cast<uint32_t>(x) | (static_cast<uint32_t>(y) << 1) |
            (static_cast<uint32_t>(z) << 2);
   }
+  RS_HDI BVec3 operator&(BVec3 o) const {
+    return {x && o.x, y && o.y, z && o.z};
+  }
+  RS_HDI BVec3 operator|(BVec3 o) const {
+    return {x || o.x, y || o.y, z || o.z};
+  }
 };
 
 struct BVec4 {
@@ -235,10 +241,6 @@ struct Vec3A {
   RS_HDI bool is_nan() const {
     return is_nan_f32(x) || is_nan_f32(y) || is_nan_f32(z);
   }
-  RS_HDI uint32_t is_negative_bitmask() const {
-    return (f32_to_u32(x) >> 31) | ((f32_to_u32(y) >> 31) << 1) |
-           ((f32_to_u32(z) >> 31) << 2);
-  }
   RS_HDI static Vec3A select(BVec3 m, Vec3A t, Vec3A f) {
     return {m.x ? t.x : f.x, m.y ? t.y : f.y, m.z ? t.z : f.z};
   }
@@ -282,7 +284,6 @@ struct Vec4 {
   RS_HDI Vec4 max(Vec4 o) const {
     return {sse_max(x, o.x), sse_max(y, o.y), sse_max(z, o.z), sse_max(w, o.w)};
   }
-  RS_HDI Vec4 clamp(Vec4 lo, Vec4 hi) const { return max(lo).min(hi); }
   RS_HDI Vec4 abs() const {
     return {abs_f32(x), abs_f32(y), abs_f32(z), abs_f32(w)};
   }

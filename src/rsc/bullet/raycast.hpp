@@ -4,6 +4,7 @@
 
 #include "rsc/bullet/broadphase.hpp"
 #include "rsc/bullet/gjk.hpp"
+#include "rsc/bullet/wheel_ray.hpp"
 #include "rsc/bullet/world_types.hpp"
 #include "rsc/math/shared.hpp"
 
@@ -171,202 +172,6 @@ struct BridgeTriQuadRay {
   }
 };
 
-RS_HD bool solve_rounded_box(Vec3A source_l, Vec3A dir_l, float dist,
-                             Vec3A inner_half, float margin, float &t_out,
-                             Vec3A &n_out) {
-  float points[8] = {0.0f, dist, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-  int count = 2;
-  for (int axis = 0; axis < 3; ++axis) {
-    float d = dir_l[axis];
-    if (d == 0.0f) {
-      continue;
-    }
-    float s = source_l[axis];
-    float h = inner_half[axis];
-    const float bounds[2] = {-h, h};
-    for (int bi = 0; bi < 2; ++bi) {
-      float t = (bounds[bi] - s) / d;
-      if (t > 0.0f && t < dist && count < 8) {
-        points[count++] = t;
-      }
-    }
-  }
-  for (int i = 1; i < count; ++i) {
-    float key = points[i];
-    int j = i;
-    while (j > 0 && points[j - 1] > key) {
-      points[j] = points[j - 1];
-      --j;
-    }
-    points[j] = key;
-  }
-  float margin_sq = margin * margin;
-  for (int i = 0; i < count - 1; ++i) {
-    float t0 = points[i];
-    float t1 = points[i + 1];
-    if (t1 <= t0) {
-      continue;
-    }
-    float mid = t0 + (t1 - t0) * 0.5f;
-    Vec3A p_mid = source_l + dir_l * mid;
-    float a = 0.0f;
-    float b = 0.0f;
-    float c = 0.0f;
-    uint32_t outside = 0;
-    for (int axis = 0; axis < 3; ++axis) {
-      float pm = p_mid[axis];
-      float h = inner_half[axis];
-      float bound;
-      if (pm < -h) {
-        bound = -h;
-      } else if (pm > h) {
-        bound = h;
-      } else {
-        continue;
-      }
-      ++outside;
-      float o = source_l[axis] - bound;
-      float d = dir_l[axis];
-      a += d * d;
-      b += 2.0f * d * o;
-      c += o * o;
-    }
-    if (outside == 0) {
-      continue;
-    }
-    float cc = c - margin_sq;
-    float disc = b * b - 4.0f * a * cc;
-    if (disc < 0.0f) {
-      float scale = b * b + abs_f32(4.0f * a * cc);
-      if (disc > -k_f32_epsilon * scale) {
-        disc = 0.0f;
-      } else {
-        continue;
-      }
-    }
-    float sqrt_d = sqrt_f32(disc);
-    float t_hit;
-    if (disc == 0.0f) {
-      t_hit = -b / (2.0f * a);
-    } else {
-      float q = -0.5f * (b >= 0.0f ? b + sqrt_d : b - sqrt_d);
-      if (q == 0.0f) {
-        t_hit = -b / (2.0f * a);
-      } else {
-        float r0 = q / a;
-        float r1 = cc / q;
-        t_hit = r0 <= r1 ? r0 : r1;
-      }
-    }
-    if (t_hit <= 0.0f || t_hit > dist || t_hit < t0 || t_hit > t1) {
-      continue;
-    }
-    Vec3A hit = source_l + dir_l * t_hit;
-    Vec3A clamped = hit.clamp(-inner_half, inner_half);
-    Vec3A n = hit - clamped;
-    float len_sq = n.length_squared();
-    if (len_sq <= k_f32_epsilon * k_f32_epsilon) {
-      continue;
-    }
-    Vec3A n_norm = n / sqrt_f32(len_sq);
-    if (n_norm.dot(dir_l) > 0.0f) {
-      continue;
-    }
-    t_out = t_hit;
-    n_out = n_norm;
-    return true;
-  }
-  return false;
-}
-
-template <typename Callback>
-RS_HD void compound_ray(const CompoundShape &cs, Callback &cb, Vec3A ray_source,
-                        Vec3A ray_target, int ray_idx) {
-  Vec3A delta = ray_target - ray_source;
-  float dist = delta.length();
-  Vec3A dir = delta / dist;
-  float tenter = 0.0f;
-  float texit = dist;
-  int hit_axis = 0;
-  Vec3A inv = 1.0f / dir;
-  Vec3A t1 = (cs.local_aabb.min - ray_source) * inv;
-  Vec3A t2 = (cs.local_aabb.max - ray_source) * inv;
-  Vec3A tmin = t1.min(t2);
-  Vec3A tmax = t1.max(t2);
-  uint32_t is_neg = tmax.is_negative_bitmask();
-  BVec3 fin = inv.is_finite_mask();
-  const bool is_finite[3] = {fin.x, fin.y, fin.z};
-  for (int axis = 0; axis < 3; ++axis) {
-    if (!is_finite[axis]) {
-      float origin = ray_source[axis];
-      if (cs.local_aabb.min[axis] > origin ||
-          origin > cs.local_aabb.max[axis]) {
-        return;
-      }
-      continue;
-    }
-    if (is_neg & (1u << axis)) {
-      return;
-    }
-    texit = min_f32(texit, tmax[axis]);
-    if (tmin[axis] > tenter) {
-      tenter = tmin[axis];
-      hit_axis = axis;
-    }
-    if (tenter > texit) {
-      return;
-    }
-  }
-  if (0.0f >= tenter || tenter > dist) {
-    return;
-  }
-  Vec3A inner_half = cs.child_shape.half_extents;
-  float margin = cs.child_shape.margin;
-  Vec3A entry = ray_source + dir * tenter;
-  Vec3A local = entry - cs.child_trans.translation;
-  bool inside_face = true;
-  for (int axis = 0; axis < 3; ++axis) {
-    if (axis == hit_axis) {
-      continue;
-    }
-    if (abs_f32(local[axis]) > inner_half[axis]) {
-      inside_face = false;
-      break;
-    }
-  }
-  if (inside_face) {
-    Vec3A hit_normal = Vec3A::zero();
-    hit_normal[hit_axis] = -signum_f32(dir[hit_axis]);
-    if (hit_normal.length_squared() > 0.0f) {
-      float hit_fraction = max_f32_c(tenter, 0.0f) / dist;
-      cb.report_hit(hit_normal, hit_fraction, ray_idx);
-    }
-    return;
-  }
-  Vec3A source_l = ray_source - cs.child_trans.translation;
-  float t_hit;
-  Vec3A normal_c;
-  if (!solve_rounded_box(source_l, dir, dist, inner_half, margin, t_hit,
-                         normal_c)) {
-    return;
-  }
-  normal_c = normal_c / normal_c.length();
-  if (normal_c.dot(dir) > 0.0f) {
-    return;
-  }
-  if (0.0f >= t_hit || t_hit > dist) {
-    return;
-  }
-  cb.report_hit(normal_c, t_hit / dist, ray_idx);
-}
-
-struct SphereClosest {
-  const SphereShape *sphere;
-  RS_HD bool operator()(Vec3A p, float &dist, Vec3A &normal) const {
-    return sphere->closest_point(p, dist, normal);
-  }
-};
-
 inline constexpr float k_slab_relative_slack = 1e-5f;
 inline constexpr float k_slab_absolute_slack = 1e-30f;
 
@@ -398,58 +203,9 @@ RS_HD Aabb quad_ray_node_cull(const QuadRayInfo &ray_info,
 RS_HD void shape_quad_raycast(const World &w, const Shape &shape,
                               BridgeTriQuadRay &cb, QuadRayInfo &ray_info) {
   switch (shape.kind) {
-  case ShapeKind::Compound: {
-    const CompoundShape &cs = shape.compound;
-    if (!ray_info.aabb.intersects(cs.local_aabb)) {
-      return;
-    }
-    QuadRayPack pack = ray_info.calc_pos_dir();
-    uint32_t mask =
-        QuadRayInfo::intersect_quad_ray_aabb(pack.origins, pack.inv_dirs,
-                                             cs.local_aabb, cb.hit_fraction) &
-        cb.result->active_rays;
-    for (int i = 0; i < 4; ++i) {
-      if (mask & (1u << i)) {
-        compound_ray(cs, cb, ray_info.ray_sources[i], ray_info.ray_targets[i],
-                     i);
-      }
-    }
+  case ShapeKind::Compound:
+  case ShapeKind::Sphere:
     return;
-  }
-  case ShapeKind::Sphere: {
-    const Vec3A *s = ray_info.ray_sources;
-    const Vec3A *t = ray_info.ray_targets;
-    Vec4 sx{s[0].x, s[1].x, s[2].x, s[3].x};
-    Vec4 sy{s[0].y, s[1].y, s[2].y, s[3].y};
-    Vec4 sz{s[0].z, s[1].z, s[2].z, s[3].z};
-    Vec4 tx{t[0].x, t[1].x, t[2].x, t[3].x};
-    Vec4 ty{t[0].y, t[1].y, t[2].y, t[3].y};
-    Vec4 tz{t[0].z, t[1].z, t[2].z, t[3].z};
-    float radius = shape.sphere.radius;
-    Vec4 radius_sq = Vec4::splat(radius * radius);
-    Vec4 zero = Vec4::splat(0.0f);
-    Vec4 cx = zero.clamp(sx.min(tx), sx.max(tx));
-    Vec4 cy = zero.clamp(sy.min(ty), sy.max(ty));
-    Vec4 cz = zero.clamp(sz.min(tz), sz.max(tz));
-    Vec4 len_sq = cx * cx + cy * cy + cz * cz;
-    BVec4 within = len_sq.cmple(radius_sq);
-    if (!within.any()) {
-      return;
-    }
-    const bool w4[4] = {within.x, within.y, within.z, within.w};
-    SphereClosest closest{&shape.sphere};
-    for (int i = 0; i < 4; ++i) {
-      if (!w4[i] || !(cb.result->active_rays & (1u << i))) {
-        continue;
-      }
-      ConvexCastResult r;
-      if (!calc_point_time_of_impact(s[i], t[i], closest, r)) {
-        continue;
-      }
-      cb.report_hit(r.normal, r.fraction, i);
-    }
-    return;
-  }
   case ShapeKind::StaticPlane: {
     const StaticPlaneShape &plane = shape.plane;
     if (!ray_info.aabb.intersects(plane.aabb_ident_cache)) {
@@ -673,7 +429,11 @@ RS_HDI uint32_t gather_cell_bodies(const World &w, const Aabb &ray_aabb,
   uint32_t dyn_order[k_max_dyn_bodies];
   uint32_t num_dyn = 0;
   for (uint32_t d = 0; d < w.a->num_dyn_bodies; ++d) {
-    uint32_t handle = w.a->dyn_bodies[d].broadphase_handle;
+    const RigidBody &body = w.a->dyn_bodies[d];
+    if (wheel_ray_casts_directly(body.shape.kind)) {
+      continue;
+    }
+    uint32_t handle = body.broadphase_handle;
     uint32_t pos = num_dyn;
     uint64_t stamp = w.proxy(handle).stamp;
     while (pos > 0 && w.proxy(dyn_order[pos - 1]).stamp > stamp) {
@@ -743,15 +503,10 @@ RS_HDI uint32_t gather_cell_bodies(const World &w, const Aabb &ray_aabb,
 template <typename Filter>
 RS_HOST_NOINLINE RS_HD uint32_t gather_ray_bodies(const World &w,
                                                   const Vec3A *ray_from,
-                                                  const Vec3A *ray_to,
+                                                  const Aabb &ray_aabb,
                                                   const Filter &filter,
                                                   uint32_t *bodies) {
   const StaticWorldData &s = *w.s;
-  Aabb ray_aabb{ray_from[0].min(ray_to[0]), ray_from[0].max(ray_to[0])};
-  for (int i = 1; i < 4; ++i) {
-    ray_aabb = ray_aabb.combine(
-        Aabb{ray_from[i].min(ray_to[i]), ray_from[i].max(ray_to[i])});
-  }
   uint32_t cell_idxs[4];
   uint32_t cell_coords[4][3];
   uint32_t count = 0;
@@ -778,14 +533,69 @@ RS_HOST_NOINLINE RS_HD uint32_t gather_ray_bodies(const World &w,
                             (1u << count) - 1u, filter, SoloRayLanes{}, bodies);
 }
 
-RS_HD void grid_ray_test(const World &w, const Vec3A *ray_from,
-                         const Vec3A *ray_to, QuadRayResult &result) {
+template <typename Report>
+RS_HD void wheel_ray_dynamics(const World &w, int ignore_obj_world_idx,
+                              const Vec3A *ray_from, const Vec3A *ray_to,
+                              int num_rays, const Aabb &ray_aabb,
+                              Report report) {
+  for (uint32_t d = 0; d < w.a->num_dyn_bodies; ++d) {
+    int obj_idx = static_cast<int>(w.s->num_static_bodies + d);
+    const RigidBody &body = w.a->dyn_bodies[d];
+    if (obj_idx == ignore_obj_world_idx || !body.has_contact_response()) {
+      continue;
+    }
+    switch (body.shape.kind) {
+    case ShapeKind::Compound: {
+      WheelRayCar car =
+          WheelRayCar::make(body.shape.compound, body.world_trans);
+      if (wheel_rays_miss(ray_aabb, car.padded_bounds())) {
+        break;
+      }
+      for (int i = 0; i < num_rays; ++i) {
+        ConvexCastResult hit;
+        if (car.cast(ray_from[i], ray_to[i], hit)) {
+          report(i, obj_idx, hit.normal, hit.fraction);
+        }
+      }
+      break;
+    }
+    case ShapeKind::Sphere: {
+      Vec3A center = body.world_trans.translation;
+      float radius = body.shape.sphere.radius;
+      if (wheel_rays_miss(ray_aabb, padded_wheel_ray_bounds(
+                                        center, Vec3A::splat(radius)))) {
+        break;
+      }
+      for (int i = 0; i < num_rays; ++i) {
+        ConvexCastResult hit;
+        if (wheel_ray_vs_ball(ray_from[i], ray_to[i], center, radius, hit)) {
+          report(i, obj_idx, hit.normal, hit.fraction);
+        }
+      }
+      break;
+    }
+    case ShapeKind::ConvexHull:
+    case ShapeKind::StaticPlane:
+    case ShapeKind::TriangleMesh:
+      break;
+    }
+  }
+}
+
+RS_HD void wheel_ray_test(const World &w, const Vec3A *ray_from,
+                          const Vec3A *ray_to, QuadRayResult &result) {
+  Aabb ray_aabb = QuadRayInfo::make(ray_from, ray_to).aabb;
   uint32_t bodies[k_max_handles];
-  uint32_t num_bodies = gather_ray_bodies(w, ray_from, ray_to, result, bodies);
+  uint32_t num_bodies =
+      gather_ray_bodies(w, ray_from, ray_aabb, result, bodies);
   for (uint32_t k = 0; k < num_bodies; ++k) {
     quad_ray_test_body(w, ray_from, ray_to, w.body(bodies[k]),
                        static_cast<int>(bodies[k]), result);
   }
+  wheel_ray_dynamics(w, result.ignore_obj_world_idx, ray_from, ray_to, 4,
+                     ray_aabb, [&](int i, int obj_idx, Vec3A n, float f) {
+                       result.add_single_result(obj_idx, n, f, i);
+                     });
 }
 
 struct SingleRay {
@@ -890,38 +700,9 @@ RS_HD void single_ray_test_shape(const World &w, const RigidBody &co,
                         nullptr};
   const Shape &shape = co.shape;
   switch (shape.kind) {
-  case ShapeKind::Compound: {
-    const CompoundShape &cs = shape.compound;
-    if (!ray_aabb.intersects(cs.local_aabb)) {
-      return;
-    }
-    SingleRayPack pack = single_ray_pack(from_local, to_local);
-    if (single_ray_slab(pack.origin, pack.inv_dir, cs.local_aabb,
-                        cb.hit_fraction)) {
-      compound_ray(cs, cb, from_local, to_local, 0);
-    }
+  case ShapeKind::Compound:
+  case ShapeKind::Sphere:
     return;
-  }
-  case ShapeKind::Sphere: {
-    float radius = shape.sphere.radius;
-    float radius_sq = radius * radius;
-    float cx = sse_min(sse_max(0.0f, sse_min(from_local.x, to_local.x)),
-                       sse_max(from_local.x, to_local.x));
-    float cy = sse_min(sse_max(0.0f, sse_min(from_local.y, to_local.y)),
-                       sse_max(from_local.y, to_local.y));
-    float cz = sse_min(sse_max(0.0f, sse_min(from_local.z, to_local.z)),
-                       sse_max(from_local.z, to_local.z));
-    float len_sq = cx * cx + cy * cy + cz * cz;
-    if (!(len_sq <= radius_sq)) {
-      return;
-    }
-    SphereClosest closest{&shape.sphere};
-    ConvexCastResult r;
-    if (calc_point_time_of_impact(from_local, to_local, closest, r)) {
-      cb.report_hit(r.normal, r.fraction, 0);
-    }
-    return;
-  }
   case ShapeKind::StaticPlane: {
     const StaticPlaneShape &plane = shape.plane;
     if (!ray_aabb.intersects(plane.aabb_ident_cache)) {
@@ -994,8 +775,8 @@ RS_HD void single_ray_test_shape(const World &w, const RigidBody &co,
   }
 }
 
-RS_HD void lane_grid_ray_test(const World &w, Vec3A own_from, Vec3A own_to,
-                              const CarRayLanes &lanes, SingleRay &result) {
+RS_HD void lane_wheel_ray_test(const World &w, Vec3A own_from, Vec3A own_to,
+                               const CarRayLanes &lanes, SingleRay &result) {
   RayCells cells = ray_cells_lanes(*w.s, own_from, own_to, lanes);
   uint32_t bodies[k_max_handles];
   uint32_t num_bodies =
@@ -1011,6 +792,10 @@ RS_HD void lane_grid_ray_test(const World &w, Vec3A own_from, Vec3A own_to,
     single_ray_test_shape(w, co, static_cast<int>(bodies[k]), from_local,
                           to_local, ray_aabb, result);
   }
+  wheel_ray_dynamics(w, result.ignore_obj_world_idx, &own_from, &own_to, 1,
+                     cells.ray_aabb, [&](int, int obj_idx, Vec3A n, float f) {
+                       result.add_single_result(obj_idx, n, f);
+                     });
 }
 
 }

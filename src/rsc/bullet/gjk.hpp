@@ -1526,46 +1526,4 @@ RS_HDI bool calc_time_of_impact(const ConvexShape &convex_b, Vec3A from_a,
   return false;
 }
 
-template <typename Closest>
-RS_HD bool calc_point_time_of_impact(Vec3A from, Vec3A to, Closest &closest,
-                                     ConvexCastResult &out) {
-  Vec3A delta = to - from;
-  float dist;
-  Vec3A normal;
-  if (!closest(from, dist, normal)) {
-    return false;
-  }
-  float lambda = 0.0f;
-  float last_lambda = 0.0f;
-  int iteration = 0;
-  while (dist > 0.001f) {
-    ++iteration;
-    if (iteration > 64) {
-      return false;
-    }
-    lambda -= dist / delta.dot(normal);
-    if (lambda > 1.0f || lambda < 0.0f || lambda <= last_lambda) {
-      return false;
-    }
-    last_lambda = lambda;
-    Vec3A point = from * (1.0f - lambda) + to * lambda;
-    float next_dist;
-    Vec3A next_normal;
-    if (!closest(point, next_dist, next_normal)) {
-      return false;
-    }
-    if (next_dist < 0.0f) {
-      out = {next_normal, last_lambda};
-      return true;
-    }
-    dist = next_dist;
-    normal = next_normal;
-  }
-  if (normal.dot(delta) >= 0.0f) {
-    return false;
-  }
-  out = {normal, lambda};
-  return true;
-}
-
 }

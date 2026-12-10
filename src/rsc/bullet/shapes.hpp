@@ -48,18 +48,6 @@ struct SphereShape {
   RS_HD Vec3A calculate_local_inertia(float mass) const {
     return Vec3A::splat(0.4f * mass * radius * radius);
   }
-
-  RS_HD bool closest_point(Vec3A point, float &dist, Vec3A &normal) const {
-    float len_sq = point.length_squared();
-    float len = sqrt_f32(len_sq);
-    if (!(len_sq > k_f32_epsilon * k_f32_epsilon)) {
-      return false;
-    }
-    float rlen = 1.0f / len;
-    dist = 1.0f / rlen - radius;
-    normal = point * rlen;
-    return true;
-  }
 };
 
 struct CompoundShape {
