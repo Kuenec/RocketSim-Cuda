@@ -434,6 +434,7 @@ struct Car {
   CarState state;
   bool sticky_gate_prev;
   bool refresh_sticky_on_step;
+  bool flip_clock_started;
 };
 
 RS_HD void car_suspension_strengths(float inv_mass, float front_x_bt,
@@ -480,6 +481,8 @@ RS_HD void car_set_state(Car &car, RigidBody &rb, const CarState &state) {
           : 0.0f;
   cache.jump_blocked = state.has_jumped;
   cache.jump_cached_ground = cache.is_on_ground;
+  car.flip_clock_started =
+      state.flip_time > 0.0f || state.is_flipping || state.has_flipped;
   car_sync_state_to_body(car, rb);
 }
 
@@ -964,9 +967,9 @@ RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
   }
   if (allow_air && !air_blocked) {
     Vec3A inputs = quantize_axis_inputs(s.controls.pyr());
-    bool pitch_locked =
-        prev_is_flipping || s.is_flipping ||
-        (s.has_flipped && prev_flip_time < car::flip::pitchlock_extra_time);
+    bool pitch_locked = prev_is_flipping || s.is_flipping ||
+                        ((s.has_flipped || car.flip_clock_started) &&
+                         prev_flip_time < car::flip::pitchlock_extra_time);
     float pitch_torque_scale = pitch_locked ? 0.0f : 1.0f;
     car_apply_air_control(rb, axes, s.phys.ang_vel, inputs, pitch_torque_scale,
                           lead_torque, flip_world_torque);
@@ -1061,6 +1064,7 @@ car_update_double_jump_or_flip(Car &car, RigidBody &rb, const World &w,
       s.cache.jump_blocked = true;
       if (is_flip_input) {
         s.flip_time = 0.0f;
+        car.flip_clock_started = true;
         s.has_flipped = true;
         s.is_flipping = true;
         Vec3A dodge_dir = dodge_input;
