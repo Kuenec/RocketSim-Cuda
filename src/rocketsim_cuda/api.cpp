@@ -1418,10 +1418,10 @@ void validate_sleeping_threshold(float threshold, BodyStateField field) {
 }
 
 rsc::BodyStateOp validated_body_state(const BodyState &state) {
-  rsc::BodyStateOp op{mat3_to_internal(state.inv_inertia_tensor_world),
-                      mat3_to_internal(state.interp_world_basis),
-                      state.linear_sleeping_threshold,
-                      state.angular_sleeping_threshold};
+  rsc::BodyStateOp op{
+      mat3_to_internal(state.inv_inertia_tensor_world).transpose(),
+      mat3_to_internal(state.interp_world_basis),
+      state.linear_sleeping_threshold, state.angular_sleeping_threshold};
   if (!mat3_is_finite(op.inv_inertia_tensor_world)) {
     throw StateError(field_error(StateErrorKind::NonFiniteBodyState,
                                  BodyStateField::InvInertiaTensorWorld));
@@ -1633,7 +1633,7 @@ BodyInfo ArenaBatch::body_info(uint32_t arena, uint32_t body) {
 
 BodyState ArenaBatch::body_state(uint32_t arena, uint32_t body) {
   rsc::RigidBody rb = read_body(*impl_, arena, body);
-  return {mat3_to_public(rb.inv_inertia_tensor_world),
+  return {mat3_to_public(rb.inv_inertia_tensor_world.transpose()),
           mat3_to_public(rb.interp_world_trans.matrix3),
           rb.linear_sleeping_threshold, rb.angular_sleeping_threshold};
 }
