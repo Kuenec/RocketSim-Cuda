@@ -154,6 +154,7 @@ pub enum Action {
     CarsIntoGoalBacks,
     CarsOverGoalFloorEdge,
     BallOnRoof,
+    BallOnFloor,
     LiftBallAndReseed,
     CarUnderCeiling,
     HeatseekerCarOnBall,
@@ -2180,6 +2181,21 @@ fn apply_action(
             for (i, arena) in upstream.iter_mut().enumerate() {
                 car_on_car_inertia_import(arena, ours, i as u32, rng)
                     .map_err(|e| format!("car on car, arena {i} at tick {tick}: {e}"))?;
+            }
+        }
+        Action::BallOnFloor => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let mut ball = *arena.get_ball_state();
+                ball.phys = PhysState {
+                    pos: Vec3A::new(rng.range(-3000.0, 3000.0), rng.range(-4000.0, 4000.0), 92.0),
+                    rot_mat: Mat3A::IDENTITY,
+                    vel: Vec3A::ZERO,
+                    ang_vel: Vec3A::ZERO,
+                };
+                arena.set_ball_state(ball);
+                let mut ours_ball = ours.snapshot(i as u32)?.ball;
+                ours_ball.phys = to_ffi_phys(&ball.phys);
+                ours.set_ball_state(i as u32, &ours_ball)?;
             }
         }
         Action::BallOnRoof => {

@@ -318,18 +318,20 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         team_layout(1, 1, 0),
     );
     bound_refresh.arenas = 16;
-    bound_refresh.ticks = 200;
+    bound_refresh.ticks = 300;
     bound_refresh.controls = ControlSource::Idle;
     bound_refresh.compare_every = 1;
     bound_refresh.physics_access = true;
     bound_refresh.seed = 555;
-    bound_refresh.actions = (0..2u32)
+    bound_refresh.actions = (0..3u32)
         .flat_map(|k| {
             let start = 100 * k + 1;
-            [
-                (start, Action::BallOnRoof),
-                (start + 30, Action::LiftBallAndReseed),
-            ]
+            let placement = if k < 2 {
+                Action::BallOnRoof
+            } else {
+                Action::BallOnFloor
+            };
+            [(start, placement), (start + 30, Action::LiftBallAndReseed)]
         })
         .collect();
     out.push(bound_refresh);
