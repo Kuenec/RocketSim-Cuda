@@ -491,21 +491,50 @@ RS_HD void hoare_sort(uint16_t *indices, const int32_t *keys, int lo, int hi) {
   }
 }
 
-RS_HDI int32_t world_mesh_contact_car(const World &w,
-                                      const PersistentManifold &m) {
+struct MeshContactGroup {
+  uint32_t car;
+  Vec3A translation;
+  int32_t order;
+
+  RS_HDI bool same_group(const MeshContactGroup &o) const {
+    return car == o.car && translation == o.translation;
+  }
+};
+
+RS_HDI bool translation_only_mesh(const RigidBody &body, Vec3A &translation) {
+  bool identity = (body.collision_flags & k_flag_identity_transform) != 0;
+  bool static_translation =
+      body.is_static_obj() && body.world_trans.matrix3 == Mat3A::identity();
+  translation = body.world_trans.translation;
+  return identity || static_translation;
+}
+
+RS_HDI bool world_mesh_contact(const World &w, uint16_t slot,
+                               MeshContactGroup &group) {
+  const PersistentManifold &m = w.a->manifolds[slot];
   const RigidBody &b0 = w.body(m.body0_idx);
   const RigidBody &b1 = w.body(m.body1_idx);
+  uint32_t car;
+  uint32_t mesh;
   if (b0.shape.kind == ShapeKind::Compound &&
-      b1.shape.kind == ShapeKind::TriangleMesh &&
-      (b1.collision_flags & k_flag_identity_transform)) {
-    return static_cast<int32_t>(m.body0_idx);
+      b1.shape.kind == ShapeKind::TriangleMesh) {
+    car = m.body0_idx;
+    mesh = m.body1_idx;
+  } else if (b0.shape.kind == ShapeKind::TriangleMesh &&
+             b1.shape.kind == ShapeKind::Compound) {
+    car = m.body1_idx;
+    mesh = m.body0_idx;
+  } else {
+    return false;
   }
-  if (b0.shape.kind == ShapeKind::TriangleMesh &&
-      b1.shape.kind == ShapeKind::Compound &&
-      (b0.collision_flags & k_flag_identity_transform)) {
-    return static_cast<int32_t>(m.body1_idx);
+  if (!translation_only_mesh(w.body(mesh), group.translation)) {
+    return false;
   }
-  return -1;
+  group.car = car;
+  group.order = group.translation == Vec3A::zero()
+                    ? static_cast<int32_t>(slot)
+                    : -static_cast<int32_t>(mesh);
+  return true;
 }
 
 RS_HDI void island_sort_manifolds(World &w) {
@@ -586,17 +615,20 @@ RS_HDI void island_sort_manifolds(World &w) {
   hoare_sort(a.active, keys, 0, static_cast<int>(a.num_active) - 1);
   uint32_t start = 0;
   while (start < a.num_active) {
-    int32_t car = world_mesh_contact_car(w, a.manifolds[a.active[start]]);
+    MeshContactGroup group;
     uint32_t end = start + 1;
-    if (car >= 0) {
-      while (end < a.num_active &&
-             world_mesh_contact_car(w, a.manifolds[a.active[end]]) == car) {
+    if (world_mesh_contact(w, a.active[start], group)) {
+      keys[a.active[start]] = group.order;
+      MeshContactGroup next;
+      while (end < a.num_active && world_mesh_contact(w, a.active[end], next) &&
+             next.same_group(group)) {
+        keys[a.active[end]] = next.order;
         ++end;
       }
       for (uint32_t i = start + 1; i < end; ++i) {
         uint16_t v = a.active[i];
         uint32_t j = i;
-        while (j > start && a.active[j - 1] > v) {
+        while (j > start && keys[a.active[j - 1]] > keys[v]) {
           a.active[j] = a.active[j - 1];
           --j;
         }
