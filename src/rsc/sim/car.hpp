@@ -1562,7 +1562,10 @@ RS_HDI void car_pre_tick_finish(Car &car, World &w, const MutatorConfig &mut,
   using namespace consts;
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   CarState &s = car.state;
-  float quant_throttle = quantize_axis_input(s.controls.throttle);
+  float wheel_throttle =
+      s.cache.is_on_ground && s.controls.boost && s.boost > 0.0f
+          ? 1.0f
+          : quantize_axis_input(s.controls.throttle);
   int num_in_contact = s.num_wheels_in_contact();
   Vec3A wheel_vel_uu =
       rb.lin_vel == pre.lin_vel_before_jump
@@ -1573,30 +1576,30 @@ RS_HDI void car_pre_tick_finish(Car &car, World &w, const MutatorConfig &mut,
   Vec3A wheel_forward =
       quat_rotate(tick_start_quat(rb.world_trans.matrix3), {1.0f, 0.0f, 0.0f});
   float wheel_forward_speed_uu = wheel_forward.dot(wheel_vel_uu);
-  car_update_wheel_controls(car, wheel_forward_speed_uu, quant_throttle);
+  car_update_wheel_controls(car, wheel_forward_speed_uu, wheel_throttle);
   bool refresh_sticky = car.refresh_sticky_on_step;
   car.refresh_sticky_on_step = false;
   Vec3A prior_up = Vec3A::zero();
   bool has_prior_up = car_prior_sticky_up(car, rb, refresh_sticky, prior_up);
   Vec3A prior_sticky =
       has_prior_up ? car_sticky_force(car, prior_up, wheel_forward_speed_uu,
-                                      quant_throttle, mut)
+                                      wheel_throttle, mut)
                    : Vec3A::zero();
   Vec3A linear_force =
-      car_apply_pre_tick_forces(car, rb, mut, quant_throttle, num_in_contact,
+      car_apply_pre_tick_forces(car, rb, mut, wheel_throttle, num_in_contact,
                                 pre.flip, has_prior_up, prior_up, prior_sticky);
   if (deferred_throttle) {
     car_apply_tick_force(rb, mut, linear_force, pre.jump_force);
-    *deferred_throttle = quant_throttle;
+    *deferred_throttle = wheel_throttle;
     return;
   }
-  car.vehicle.update(w, tick_time, s.handbrake_val, quant_throttle,
+  car.vehicle.update(w, tick_time, s.handbrake_val, wheel_throttle,
                      car.info.config.three_wheels, precomputed_hits,
                      car_inertia_bases);
   if (refresh_sticky && car.vehicle.num_world_contacts() != 0) {
     Vec3A upwards_dir = car.vehicle.get_upwards_dir_from_wheel_contacts(rb);
     linear_force = car_sticky_force(car, upwards_dir, pre.forward_speed_uu,
-                                    quant_throttle, mut) +
+                                    wheel_throttle, mut) +
                    linear_force;
   }
   car_apply_tick_force(rb, mut, linear_force, pre.jump_force);
