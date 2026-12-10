@@ -175,11 +175,18 @@ struct UpstreamSnapshot<'a> {
     events: &'a [ArenaEvent],
     mutators: MutatorConfig,
     ball_scored: bool,
+    last_world_contact_normals: Vec<Option<Vec3A>>,
 }
 
 fn upstream_flat(arena: &Arena) -> crate::flatten::Flat {
+    let state = arena.get_arena_state();
     flatten(&UpstreamSnapshot {
-        state: arena.get_arena_state(),
+        last_world_contact_normals: state
+            .cars
+            .iter()
+            .map(|(_, car)| car.last_world_contact_normal())
+            .collect(),
+        state,
         rng: arena.rng.get_seed(),
         events: arena.get_last_step_events(),
         mutators: *arena.mutator_config(),

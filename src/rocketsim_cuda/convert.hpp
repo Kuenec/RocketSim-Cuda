@@ -115,6 +115,9 @@ RS_HD rsc::CarState to_internal(const CarState &s) {
   }
   r.cache.has_world_contact_normal = s.cache.has_world_contact_normal;
   r.cache.world_contact_normal = to_internal(s.cache.world_contact_normal);
+  r.cache.has_last_world_contact_normal = s.cache.has_last_world_contact_normal;
+  r.cache.last_world_contact_normal =
+      to_internal(s.cache.last_world_contact_normal);
   r.cache.prev_controls = to_internal(s.cache.prev_controls);
   r.cache.world_wheels_prev = s.cache.world_wheels_prev;
   r.cache.demo_tick = s.cache.demo_tick;
@@ -164,6 +167,9 @@ RS_HD CarState to_public(const rsc::CarState &r) {
   }
   s.cache.has_world_contact_normal = r.cache.has_world_contact_normal;
   s.cache.world_contact_normal = to_public(r.cache.world_contact_normal);
+  s.cache.has_last_world_contact_normal = r.cache.has_last_world_contact_normal;
+  s.cache.last_world_contact_normal =
+      to_public(r.cache.last_world_contact_normal);
   s.cache.prev_controls = to_public(r.cache.prev_controls);
   s.cache.world_wheels_prev = r.cache.world_wheels_prev;
   s.cache.demo_tick = r.cache.demo_tick;

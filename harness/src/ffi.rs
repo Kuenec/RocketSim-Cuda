@@ -139,6 +139,8 @@ pub struct CarCache {
     pub wheels_with_contact: [RaycastHitInfo; 4],
     pub has_world_contact_normal: bool,
     pub world_contact_normal: Vec3,
+    pub has_last_world_contact_normal: bool,
+    pub last_world_contact_normal: Vec3,
     pub prev_controls: CarControls,
     pub world_wheels_prev: u8,
     pub demo_tick: u64,

@@ -97,6 +97,8 @@ struct CarCache {
   RaycastHitInfo wheels_with_contact[4];
   bool has_world_contact_normal;
   Vec3 world_contact_normal;
+  bool has_last_world_contact_normal;
+  Vec3 last_world_contact_normal;
   CarControls prev_controls;
   uint8_t world_wheels_prev;
   uint64_t demo_tick;

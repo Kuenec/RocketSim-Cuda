@@ -514,6 +514,7 @@ pub struct Snapshot {
     events: Vec<ArenaEvent>,
     mutators: MutatorConfig,
     ball_scored: bool,
+    last_world_contact_normals: Vec<Option<[f32; 3]>>,
 }
 
 pub fn car_flat(c: &ffi::CarState) -> crate::flatten::Flat {
@@ -573,6 +574,15 @@ pub fn snapshot(game_mode: u8, s: &ffi::ArenaSnapshot) -> Snapshot {
         events: s.events.iter().map(event).collect(),
         mutators: mutators(&s.mutators),
         ball_scored: s.scalars.ball_scored,
+        last_world_contact_normals: s
+            .cars
+            .iter()
+            .map(|c| {
+                c.cache
+                    .has_last_world_contact_normal
+                    .then(|| v3(c.cache.last_world_contact_normal))
+            })
+            .collect(),
     }
 }
 

@@ -192,6 +192,8 @@ struct CarCache {
   RaycastHitInfo wheels_with_contact[4];
   bool has_world_contact_normal;
   Vec3A world_contact_normal;
+  bool has_last_world_contact_normal;
+  Vec3A last_world_contact_normal;
   CarControls prev_controls;
   uint8_t world_wheels_prev;
   uint64_t demo_tick;
@@ -303,6 +305,8 @@ RS_HD CarState car_state_default() {
   }
   s.cache.has_world_contact_normal = false;
   s.cache.world_contact_normal = Vec3A::zero();
+  s.cache.has_last_world_contact_normal = false;
+  s.cache.last_world_contact_normal = Vec3A::zero();
   s.cache.prev_controls = car_controls_default();
   s.cache.world_wheels_prev = 0;
   s.cache.demo_tick = UINT64_MAX;
@@ -336,6 +340,8 @@ RS_HD CarState car_state_from_core(CarState core) {
   }
   s.cache.has_world_contact_normal = false;
   s.cache.world_contact_normal = Vec3A::zero();
+  s.cache.has_last_world_contact_normal = false;
+  s.cache.last_world_contact_normal = Vec3A::zero();
   s.cache.prev_controls = s.controls;
   s.cache.world_wheels_prev = 0;
   s.cache.demo_tick = UINT64_MAX;
