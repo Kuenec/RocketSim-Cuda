@@ -11,7 +11,7 @@
 namespace rsc {
 
 inline constexpr uint32_t k_bvh_leaf_bit = 1u << 31;
-inline constexpr int k_bvh_stack_size = 128;
+inline constexpr int k_bvh_stack_size = 32;
 
 struct BvhWideNode {
   Vec4 min_x, min_y, min_z, max_x, max_y, max_z;

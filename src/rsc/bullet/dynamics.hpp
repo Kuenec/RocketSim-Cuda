@@ -428,9 +428,12 @@ RS_HD uint32_t island_find(uint32_t *parents, uint32_t index) {
   return root;
 }
 
+inline constexpr int k_sort_pending_ranges = 8;
+static_assert((1 << (k_sort_pending_ranges - 1)) >= k_max_manifolds);
+
 RS_HD void hoare_sort(uint16_t *indices, const int32_t *keys, int lo, int hi) {
-  int range_lo[k_max_manifolds];
-  int range_hi[k_max_manifolds];
+  int range_lo[k_sort_pending_ranges];
+  int range_hi[k_sort_pending_ranges];
   int num_ranges = 0;
   if (lo < hi) {
     range_lo[0] = lo;
@@ -466,15 +469,16 @@ RS_HD void hoare_sort(uint16_t *indices, const int32_t *keys, int lo, int hi) {
         break;
       }
     }
-    if (first < j) {
-      range_lo[num_ranges] = first;
-      range_hi[num_ranges] = j;
-      ++num_ranges;
-    }
-    if (i < last) {
-      range_lo[num_ranges] = i;
-      range_hi[num_ranges] = last;
-      ++num_ranges;
+    bool left_larger = j - first > last - i;
+    for (int side = 0; side < 2; ++side) {
+      bool left = (side == 0) == left_larger;
+      int sub_first = left ? first : i;
+      int sub_last = left ? j : last;
+      if (sub_first < sub_last) {
+        range_lo[num_ranges] = sub_first;
+        range_hi[num_ranges] = sub_last;
+        ++num_ranges;
+      }
     }
   }
 }
