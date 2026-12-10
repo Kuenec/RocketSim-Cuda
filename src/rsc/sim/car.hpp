@@ -1178,13 +1178,14 @@ car_update_double_jump_or_flip(Car &car, RigidBody &rb, const World &w,
   return false;
 }
 
-RS_HD void car_update_auto_roll(Car &car, RigidBody &rb, int num_in_contact,
-                                bool &has_cached_up, Vec3A &cached_up,
-                                const Mat3A &tick_start_basis) {
+RS_HD Vec3A car_update_auto_roll(Car &car, RigidBody &rb, int num_in_contact,
+                                 bool &has_cached_up, Vec3A &cached_up,
+                                 const Mat3A &tick_start_basis,
+                                 float car_mass) {
   using namespace consts;
   CarState &s = car.state;
   if (!car.sticky_gate_prev && !s.cache.has_world_contact_normal) {
-    return;
+    return Vec3A::zero();
   }
   Vec3A ground_up;
   if (car.sticky_gate_prev && num_in_contact > 0) {
@@ -1209,12 +1210,11 @@ RS_HD void car_update_auto_roll(Car &car, RigidBody &rb, int num_in_contact,
   float right_factor = (1.0f - right_dot) * car::autoroll::torque;
   float forward_factor = (1.0f - forward_dot) * car::autoroll::torque;
   Vec3A torque = right_axis * forward_factor + forward_axis * right_factor;
-  constexpr float force_scale = car::autoroll::force * uu_to_bt * tick_time;
   Vec3A delta = car_torque_delta_transposed(tick_start_basis,
                                             rb.inv_inertia_local, torque) *
                 tick_time;
-  rb.add_linear_impulse(ground_down * force_scale, false, true);
   rb.add_angular_impulse(delta, false, true);
+  return ((ground_down * car::autoroll::force) * uu_to_bt) * car_mass;
 }
 
 RS_HD void car_update_boost(Car &car, const RigidBody &rb,
@@ -1354,15 +1354,18 @@ RS_HD Vec3A car_quantized_drive_velocity(Vec3A tick_start_vel, Vec3A vel_bt) {
   return quantize_velocity_uu(vel_bt * bt_to_uu);
 }
 
+RS_HD bool car_flip_zdamp_active(const CarState &s) {
+  using namespace consts;
+  return !s.is_demoed && !s.cache.is_on_ground && s.is_flipping &&
+         s.flip_time >= car::flip::z_damp_start &&
+         s.flip_time <= car::flip::torque_time;
+}
+
 RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w, float car_mass,
                                         Vec3A tick_start_vel) {
   using namespace consts;
   const CarState &s = car.state;
-  if (s.is_demoed || s.cache.is_on_ground || !s.is_flipping) {
-    return;
-  }
-  if (!(s.flip_time >= car::flip::z_damp_start &&
-        s.flip_time <= car::flip::torque_time)) {
+  if (!car_flip_zdamp_active(s)) {
     return;
   }
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
@@ -1375,6 +1378,7 @@ RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w, float car_mass,
       rb.lin_vel.z += impulse * inv_mass;
     }
   }
+  reproject_car_velocities(rb);
 }
 
 RS_HD void car_copy_tick_start_motion(Car &car, const RigidBody &rb) {
@@ -1420,6 +1424,7 @@ RS_HD bool car_activate_for_tick(Car &car, RigidBody &rb,
 }
 
 struct FlipPhase {
+  bool is_flipping_at_start;
   bool prev_is_flipping;
   float prev_flip_time;
   bool ended;
@@ -1448,7 +1453,7 @@ RS_HD FlipPhase car_update_jump_and_flip(
   bool flip_ended = car_update_double_jump_or_flip(
       car, rb, w, mut, jump_press, forward_speed_uu, was_is_jumping,
       tick_start_basis);
-  return {prev_is_flipping, prev_flip_time, flip_ended};
+  return {tick_start_is_flipping, prev_is_flipping, prev_flip_time, flip_ended};
 }
 
 RS_HD Vec3A car_apply_pre_tick_forces(Car &car, RigidBody &rb,
@@ -1469,10 +1474,12 @@ RS_HD Vec3A car_apply_pre_tick_forces(Car &car, RigidBody &rb,
   }
   int world_wheels = s.cache.world_wheels_prev;
   if (quant_throttle != 0.0f && !car.info.config.three_wheels &&
-      !s.is_flipping && !flip.ended && world_wheels < 4 &&
+      !s.is_flipping && !flip.is_flipping_at_start && !flip.ended &&
+      world_wheels < 4 &&
       (world_wheels > 0 || s.cache.has_world_contact_normal)) {
-    car_update_auto_roll(car, rb, world_wheels, has_cached_up, cached_up,
-                         tick_start_basis);
+    linear_force +=
+        car_update_auto_roll(car, rb, world_wheels, has_cached_up, cached_up,
+                             tick_start_basis, mut.car_mass);
   }
   s.cache.has_world_contact_normal = false;
   s.cache.world_contact_normal = Vec3A::zero();

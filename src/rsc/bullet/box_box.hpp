@@ -36,7 +36,7 @@ RS_HD float line_closest_approach(Vec3A pa, Vec3A ua, Vec3A pb, Vec3A ub) {
   if (d <= 0.0001f) {
     return 0.0f;
   }
-  return (uaub * q1 + q2) / d;
+  return (uaub * q1 + q2) * (1.0f / d);
 }
 
 RS_HD int intersect_rect_quad2(const float *h, const Point2 *poly,
@@ -215,11 +215,11 @@ RS_HD bool box_box_sat(const Obb &obb1, const Mat3A &r1t, const Obb &obb2,
   for (int i = 0; i < 3; ++i) {
     Vec3A axis = Vec3A::zero();
     axis[i] = 1.0f;
-    int i1 = (i + 1) % 3;
-    int i2 = (i + 2) % 3;
+    int i1 = i == 0 ? 1 : 0;
+    int i2 = i == 2 ? 1 : 2;
     for (int j = 0; j < 3; ++j) {
-      int j1 = (j + 1) % 3;
-      int j2 = (j + 2) % 3;
+      int j1 = j == 0 ? 1 : 0;
+      int j2 = j == 2 ? 1 : 2;
       Vec3A n = axis.cross(rij_cols[j]);
       float expr2 =
           obb1.extent[i1] * q_cols[j][i2] + obb1.extent[i2] * q_cols[j][i1] +

@@ -656,7 +656,7 @@ RS_HD void front_item_finish(Arena &a, World &w, const StepScratch &sc,
   }
   Car &car = a.cars[item];
   car_copy_tick_start_motion(car, rb);
-  if (!car.state.is_auto_flipping) {
+  if (!car.state.is_auto_flipping && !car_flip_zdamp_active(car.state)) {
     reproject_car_velocities(rb);
   }
   car_apply_flip_zdamp_prepass(car, w, a.mutators.car_mass,
