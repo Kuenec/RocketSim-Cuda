@@ -121,7 +121,6 @@ struct BvhView {
   RS_HD void report_single_ray_overlapping_node(F &callback,
                                                 const Aabb &ray_aabb,
                                                 Vec3A source, Vec3A target,
-                                                float &lambda_max,
                                                 const Aabb &node_cull) const {
     if (!ray_aabb.intersects(aabb)) {
       return;
@@ -137,9 +136,8 @@ struct BvhView {
       uint32_t work = stack[stack_len];
       if (work & k_bvh_leaf_bit) {
         const BvhWideLeaf &leaf = leaf_array[work & ~k_bvh_leaf_bit];
-        if (single_ray_slab(pack.origin, pack.inv_dir, leaf.bounds,
-                            lambda_max)) {
-          callback.process_node(leaf.leaf_idx, lambda_max);
+        if (single_ray_slab(pack.origin, pack.inv_dir, leaf.bounds, 1.0f)) {
+          callback.process_node(leaf.leaf_idx);
         }
         continue;
       }
@@ -151,7 +149,7 @@ struct BvhView {
 
   template <typename F>
   RS_HD void report_quad_ray_overlapping_node(F &callback,
-                                              QuadRayInfo &ray_info,
+                                              const QuadRayInfo &ray_info,
                                               const Aabb &node_cull) const {
     if (!ray_info.aabb.intersects(aabb)) {
       return;
@@ -175,7 +173,7 @@ struct BvhView {
         uint32_t mask = QuadRayInfo::intersect_quad_ray_aabb(
             pack.origins, pack.inv_dirs, leaf.bounds, ray_info.lambda_max);
         if (mask != 0) {
-          callback.process_node(leaf.leaf_idx, mask, ray_info.lambda_max);
+          callback.process_node(leaf.leaf_idx, mask);
         }
         continue;
       }

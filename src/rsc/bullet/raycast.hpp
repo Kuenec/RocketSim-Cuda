@@ -84,8 +84,7 @@ struct QuadRayResult {
 
 template <typename Closest, typename Report>
 RS_HD void ray_triangle_visit(const TriangleShape &tri, Vec3A from, Vec3A to,
-                              float hf, float &lambda_max, Closest closest,
-                              Report report) {
+                              Closest closest, Report report) {
   constexpr float unit_edge_tolerance = -0.0001f;
   Vec3A face =
       (tri.points[1] - tri.points[0]).cross(tri.points[2] - tri.points[0]);
@@ -98,8 +97,7 @@ RS_HD void ray_triangle_visit(const TriangleShape &tri, Vec3A from, Vec3A to,
   }
   float proj_length = dist_a - dist_b;
   float distance = dist_a / proj_length;
-  if (distance >= hf) {
-    lambda_max = min_f32(lambda_max, hf);
+  if (distance >= closest()) {
     return;
   }
   float s = 1.0f - distance;
@@ -119,14 +117,10 @@ RS_HD void ray_triangle_visit(const TriangleShape &tri, Vec3A from, Vec3A to,
   if (cp2.dot(face) < edge_tolerance) {
     return;
   }
-  float prev = closest();
   if (dist_a <= 0.0f) {
     report(-tri.normal, distance);
   } else {
     report(tri.normal, distance);
-  }
-  if (closest() < prev) {
-    lambda_max = closest();
   }
 }
 
@@ -152,21 +146,20 @@ struct BridgeTriQuadRay {
     internal_report_hit(normal_local, fraction, ray_idx);
   }
 
-  RS_HD void process_triangle(const TriangleShape &tri, float &lambda_max,
-                              int ray_idx) {
+  RS_HD void process_triangle(const TriangleShape &tri, int ray_idx) {
     ray_triangle_visit(
-        tri, from[ray_idx], to[ray_idx], hit_fraction[ray_idx], lambda_max,
+        tri, from[ray_idx], to[ray_idx],
         [&] { return result->closest_hit_fraction[ray_idx]; },
         [&](Vec3A normal, float distance) {
           internal_report_hit(normal, distance, ray_idx);
         });
   }
 
-  RS_HD void process_node(uint32_t tri_idx, uint32_t mask, Vec4 &lambda_max) {
+  RS_HD void process_node(uint32_t tri_idx, uint32_t mask) {
     uint32_t active = mask & result->active_rays;
     for (int i = 0; i < 4; ++i) {
       if (active & (1u << i)) {
-        process_triangle(tris[tri_idx], lambda_max[i], i);
+        process_triangle(tris[tri_idx], i);
       }
     }
   }
@@ -201,7 +194,8 @@ RS_HD Aabb quad_ray_node_cull(const QuadRayInfo &ray_info,
 }
 
 RS_HD void shape_quad_raycast(const World &w, const Shape &shape,
-                              BridgeTriQuadRay &cb, QuadRayInfo &ray_info) {
+                              BridgeTriQuadRay &cb,
+                              const QuadRayInfo &ray_info) {
   switch (shape.kind) {
   case ShapeKind::Compound:
   case ShapeKind::Sphere:
@@ -333,9 +327,7 @@ RS_HD void quad_ray_test_body(const World &w, const Vec3A *ray_from,
   BridgeTriQuadRay cb{to_local, from_local, result.closest_hit_fraction,
                       &co,      obj_idx,    &result,
                       nullptr};
-  QuadRayInfo ray_info = QuadRayInfo::make(from_local, to_local);
-  ray_info.lambda_max = cb.hit_fraction;
-  shape_quad_raycast(w, co.shape, cb, ray_info);
+  shape_quad_raycast(w, co.shape, cb, QuadRayInfo::make(from_local, to_local));
 }
 
 struct SoloRayLanes {
@@ -654,10 +646,9 @@ struct BridgeTriSingleRay {
     internal_report_hit(normal_local, fraction);
   }
 
-  RS_HD void process_node(uint32_t tri_idx, float &lambda_max) {
+  RS_HD void process_node(uint32_t tri_idx) {
     ray_triangle_visit(
-        tris[tri_idx], from, to, hit_fraction, lambda_max,
-        [&] { return result->closest_hit_fraction; },
+        tris[tri_idx], from, to, [&] { return result->closest_hit_fraction; },
         [&](Vec3A normal, float distance) {
           internal_report_hit(normal, distance);
         });
@@ -751,9 +742,8 @@ RS_HD void single_ray_test_shape(const World &w, const RigidBody &co,
   case ShapeKind::TriangleMesh: {
     const MeshView &mesh = w.mesh(shape.mesh);
     cb.tris = mesh.tris;
-    float lambda_max = cb.hit_fraction;
     mesh.bvh.report_single_ray_overlapping_node(
-        cb, ray_aabb, from_local, to_local, lambda_max,
+        cb, ray_aabb, from_local, to_local,
         single_ray_node_cull(ray_aabb, from_local, to_local));
     return;
   }

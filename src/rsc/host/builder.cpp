@@ -828,7 +828,7 @@ HostStatic::HostStatic(const MeshLibrary &library, const ArenaSetup &setup)
   for (int j = 0; j < k_sin_table_size; ++j) {
     float jf = static_cast<float>(j);
     float angle = ((jf + jf) * k_pi) * (1.0f / 16384.0f);
-    sin_table[j] = static_cast<float>(::sin(static_cast<double>(angle)));
+    sin_table[j] = ucrt_sinf(angle);
   }
   view_.world.sin_table = sin_table.data();
   view_.mode = setup_.mode;
