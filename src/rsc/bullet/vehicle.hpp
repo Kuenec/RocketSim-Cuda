@@ -406,6 +406,7 @@ public:
     local_.mass = chassis.mass;
     local_.inv_mass = chassis.inv_mass;
     local_.inv_inertia_local = chassis.inv_inertia_local;
+    local_.user_pointer = chassis.user_pointer;
 #endif
   }
 
