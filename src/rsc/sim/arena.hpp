@@ -78,6 +78,7 @@ struct Arena {
   uint32_t num_pads;
   PadState pads[k_max_pads];
   uint64_t touched_pads;
+  int8_t won_pad_by_car[k_max_cars];
   PadCarSweep pad_sweeps[k_max_cars];
   bool has_tiles;
   TileStates tiles;
@@ -849,9 +850,31 @@ RS_HDI void arena_tick_vehicle_wheels(Arena &a, StepScratch &sc, World &w,
   }
 }
 
+RS_HD bool arena_pads_active(const ArenaStatic &st, const Arena &a) {
+  return !a.ball_only && a.mutators.boost_pads_enabled && st.has_pads;
+}
+
+RS_HD void arena_give_due_pad_boosts(const ArenaStatic &st, Arena &a) {
+  if (!arena_pads_active(st, a)) {
+    return;
+  }
+  for (uint32_t c = 0; c < a.num_cars; ++c) {
+    int32_t pad = a.won_pad_by_car[c];
+    if (pad_give_due_boost(st.pads, a.pads, pad, a.cars[c], a.mutators,
+                           a.tick_count)) {
+      arena_push_event(a, ArenaEventKind::CarPickupBoost, c,
+                       static_cast<uint32_t>(pad), false, Vec3A::zero(),
+                       Vec3A::zero());
+    }
+  }
+}
+
 template <typename Lanes>
 RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
                            const Lanes &lanes) {
+  if (lanes.leader()) {
+    arena_give_due_pad_boosts(st, a);
+  }
   if (lanes.size == 1) {
     arena_car_pre_ticks_in_order(st, a, sc, false);
     return;
@@ -1002,10 +1025,6 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
   }
 }
 
-RS_HD bool arena_pads_active(const ArenaStatic &st, const Arena &a) {
-  return !a.ball_only && a.mutators.boost_pads_enabled && st.has_pads;
-}
-
 RS_HD void arena_give_pad_boosts(const ArenaStatic &st, Arena &a,
                                  StepScratch &sc) {
   if (!pad_any_touching(sc.pads, a.num_cars)) {
@@ -1032,6 +1051,7 @@ RS_HD void arena_tick_pads(const ArenaStatic &st, Arena &a, StepScratch &sc) {
                         sc.tick_start, a.num_cars,
                         a.mutators.car_max_boost_amount, a.touched_pads);
   arena_give_pad_boosts(st, a, sc);
+  pad_record_won_pads(sc.pads, a.won_pad_by_car, a.num_cars);
 }
 
 RS_HD void arena_tick_finish(const ArenaStatic &st, Arena &a) {

@@ -156,6 +156,9 @@ RS_HD void arena_reset_pads(const ArenaStatic &st, Arena &a) {
   for (PadCarSweep &sweep : a.pad_sweeps) {
     sweep = {};
   }
+  for (int8_t &pad : a.won_pad_by_car) {
+    pad = -1;
+  }
 }
 
 RS_HD void arena_set_state(const ArenaStatic &st, Arena &a,

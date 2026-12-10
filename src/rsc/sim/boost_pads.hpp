@@ -340,6 +340,57 @@ RS_HDI bool pad_update_membership(const PadLayoutView &layout, PadState *pads,
   return pad_any_touching(sc, num_cars);
 }
 
+RS_HD void pad_record_won_pads(const PadUpdateScratch &sc,
+                               int8_t *won_pad_by_car, uint32_t num_cars) {
+  for (uint32_t c = 0; c < num_cars; ++c) {
+    int32_t pad_idx = sc.touching_pad_by_car[c];
+    bool won = pad_idx >= 0 && sc.winners[pad_idx] == static_cast<int32_t>(c);
+    won_pad_by_car[c] = static_cast<int8_t>(won ? pad_idx : -1);
+  }
+}
+
+RS_HD bool pad_cooldown_expired(const PadState &p, bool big,
+                                const MutatorConfig &mut, uint64_t tick_count) {
+  float elapsed =
+      static_cast<float>(static_cast<int64_t>(tick_count) - p.gave_tick) *
+      consts::tick_time;
+  return elapsed > pad_max_cooldown(big, mut) + 0.5f * consts::tick_time;
+}
+
+RS_HD void pad_give_boost(PadState &p, bool big, CarState &car_state,
+                          const MutatorConfig &mut, uint64_t tick_count) {
+  float pad_amount = pad_boost_amount(big, mut) / 100.0f;
+  car_state.set_car_boost_amount(
+      min_f32(car_state.car_boost_amount() + pad_amount,
+              mut.car_max_boost_amount / 100.0f));
+  if (car_state.boost > mut.car_max_boost_amount) {
+    car_state.boost = mut.car_max_boost_amount;
+  }
+  p.has_gave_tick = true;
+  p.gave_tick = static_cast<int64_t>(tick_count);
+}
+
+RS_HD bool pad_give_due_boost(const PadLayoutView &layout, PadState *pads,
+                              int32_t pad_idx, Car &car,
+                              const MutatorConfig &mut, uint64_t tick_count) {
+  if (pad_idx < 0 || !pad_can_receive_boost(car, mut.car_max_boost_amount)) {
+    return false;
+  }
+  PadState &p = pads[pad_idx];
+  const BoostPadConfig &cfg = layout.configs[pad_idx];
+  if (!p.has_gave_tick ||
+      !pad_cooldown_expired(p, cfg.is_big, mut, tick_count)) {
+    return false;
+  }
+  Vec3A pos = quantize_position_uu(car.state.phys.pos);
+  if (!pad_overlaps_values(cfg.pos, pad_cyl_radius(cfg.is_big), pos) &&
+      !hitbox_overlaps_pad_box(cfg.pos, pad_box_radius(cfg.is_big), pos, car)) {
+    return false;
+  }
+  pad_give_boost(p, cfg.is_big, car.state, mut, tick_count);
+  return true;
+}
+
 RS_HD int32_t pad_maybe_give_car_boost(const PadLayoutView &layout,
                                        PadState *pads, PadUpdateScratch &sc,
                                        CarState &car_state,
@@ -360,21 +411,10 @@ RS_HD int32_t pad_maybe_give_car_boost(const PadLayoutView &layout,
   }
   PadState &p = pads[pad_idx];
   bool big = layout.configs[pad_idx].is_big;
-  if (p.has_gave_tick &&
-      static_cast<float>(static_cast<int64_t>(tick_count) - p.gave_tick) *
-              consts::tick_time <=
-          pad_max_cooldown(big, mut) + 0.5f * consts::tick_time) {
+  if (p.has_gave_tick && !pad_cooldown_expired(p, big, mut, tick_count)) {
     return -1;
   }
-  float pad_amount = pad_boost_amount(big, mut) / 100.0f;
-  car_state.set_car_boost_amount(
-      min_f32(car_state.car_boost_amount() + pad_amount,
-              mut.car_max_boost_amount / 100.0f));
-  if (car_state.boost > mut.car_max_boost_amount) {
-    car_state.boost = mut.car_max_boost_amount;
-  }
-  p.has_gave_tick = true;
-  p.gave_tick = static_cast<int64_t>(tick_count);
+  pad_give_boost(p, big, car_state, mut, tick_count);
   return pad_idx;
 }
 

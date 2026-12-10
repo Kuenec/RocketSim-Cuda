@@ -707,12 +707,12 @@ const Vec3A k_pads_small_soccar[28] = {
     {1792.0f, -4184.0f, 70.0f},  {-940.0f, -3308.0f, 70.0f},
     {940.0f, -3308.0f, 70.0f},   {0.0f, -2816.0f, 70.0f},
     {-3584.0f, -2484.0f, 70.0f}, {3584.0f, -2484.0f, 70.0f},
-    {-1788.0f, -2300.0f, 70.0f}, {1788.0f, -2300.0f, 70.0f},
+    {-1788.0f, -2302.0f, 70.0f}, {1788.0f, -2302.0f, 70.0f},
     {-2048.0f, -1036.0f, 70.0f}, {0.0f, -1024.0f, 70.0f},
     {2048.0f, -1036.0f, 70.0f},  {-1024.0f, 0.0f, 70.0f},
     {1024.0f, 0.0f, 70.0f},      {-2048.0f, 1036.0f, 70.0f},
     {0.0f, 1024.0f, 70.0f},      {2048.0f, 1036.0f, 70.0f},
-    {-1788.0f, 2300.0f, 70.0f},  {1788.0f, 2300.0f, 70.0f},
+    {-1788.0f, 2302.0f, 70.0f},  {1788.0f, 2302.0f, 70.0f},
     {-3584.0f, 2484.0f, 70.0f},  {3584.0f, 2484.0f, 70.0f},
     {0.0f, 2816.0f, 70.0f},      {-940.0f, 3308.0f, 70.0f},
     {940.0f, 3308.0f, 70.0f},    {-1792.0f, 4184.0f, 70.0f},
@@ -1237,6 +1237,7 @@ uint32_t arena_add_car(const HostStatic &st, Arena &a, const CarSpec &spec) {
   car.vel_impulse_cache = Vec3A::zero();
   car.sticky_gate_prev = false;
   a.pad_sweeps[idx] = {};
+  a.won_pad_by_car[idx] = -1;
   car.state = car_state_from_core(
       car_core_grounded(car_state_default().phys, mut.car_spawn_boost_amount));
   car.state.cache.is_on_ground = true;
