@@ -119,6 +119,7 @@ pub enum Action {
     SleepingBallNearMiss,
     CarsIntoSleepingBall(usize),
     RestoreProxyOrder,
+    RestoreExtraHitOrder,
     NegativeZeroVelocities,
     PhysicsEdit,
     KickoffMaskedSeeded,
@@ -445,6 +446,31 @@ fn restore_proxy_order_both(
     Ok(expected)
 }
 
+fn shuffle_car_order(order: &mut [usize], rng: &mut SplitMix) {
+    for k in (1..order.len()).rev() {
+        order.swap(k, rng.below(k as u64 + 1) as usize);
+    }
+}
+
+fn invalid_car_orders(order: &[usize], num_cars: usize) -> Vec<Vec<usize>> {
+    let mut invalid = Vec::new();
+    if let Some((_, rest)) = order.split_first() {
+        invalid.push(rest.to_vec());
+        let mut extra = order.to_vec();
+        extra.push(order[0]);
+        invalid.push(extra);
+        let mut out_of_range = order.to_vec();
+        out_of_range[0] = num_cars;
+        invalid.push(out_of_range);
+    }
+    if num_cars >= 2 {
+        let mut duplicate = order.to_vec();
+        duplicate[1] = duplicate[0];
+        invalid.push(duplicate);
+    }
+    invalid
+}
+
 fn restore_proxy_orders(
     arena: &mut Arena,
     ours: &mut ffi::Batch,
@@ -454,27 +480,19 @@ fn restore_proxy_orders(
 ) -> Result<(), String> {
     let mut order: Vec<usize> = (0..num_cars).collect();
     let shuffle = |order: &mut Vec<usize>, rng: &mut SplitMix| {
-        for k in (1..order.len()).rev() {
-            order.swap(k, rng.below(k as u64 + 1) as usize);
-        }
+        shuffle_car_order(order, rng);
         rng.below(order.len() as u64 + 1) as usize
     };
     let ball_position = shuffle(&mut order, rng);
 
     let mut invalid = vec![(order.clone(), num_cars + 1), (order.clone(), usize::MAX)];
-    if let Some((_, rest)) = order.split_first() {
-        invalid.push((rest.to_vec(), 0));
-        let mut extra = order.clone();
-        extra.push(order[0]);
-        invalid.push((extra, 0));
-        let mut out_of_range = order.clone();
-        out_of_range[0] = num_cars;
-        invalid.push((out_of_range, ball_position));
-    }
-    if num_cars >= 2 {
-        let mut duplicate = order.clone();
-        duplicate[1] = duplicate[0];
-        invalid.push((duplicate, ball_position));
+    for bad_order in invalid_car_orders(&order, num_cars) {
+        let bad_position = if bad_order.len() == num_cars {
+            ball_position
+        } else {
+            0
+        };
+        invalid.push((bad_order, bad_position));
     }
     for (bad_order, bad_position) in &invalid {
         restore_proxy_order_both(arena, ours, i, bad_order, *bad_position)?;
@@ -511,6 +529,38 @@ fn restore_proxy_orders(
     let ball_position = shuffle(&mut order, rng);
     restore_proxy_order_both(arena, ours, i, &order, ball_position)?;
     Ok(())
+}
+
+fn restore_extra_hit_order_both(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    car_order: &[usize],
+) -> Result<(), String> {
+    let expected = arena.restore_ball_extra_hit_order(car_order);
+    let ours_order: Vec<u32> = car_order.iter().map(|&car| car as u32).collect();
+    let actual = ours.restore_ball_extra_hit_order(i, &ours_order)?;
+    if expected != actual {
+        return Err(format!(
+            "restore_ball_extra_hit_order({car_order:?}): expected {expected}, got {actual}"
+        ));
+    }
+    Ok(())
+}
+
+fn restore_extra_hit_orders(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    num_cars: usize,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let mut order: Vec<usize> = (0..num_cars).collect();
+    shuffle_car_order(&mut order, rng);
+    for bad_order in invalid_car_orders(&order, num_cars) {
+        restore_extra_hit_order_both(arena, ours, i, &bad_order)?;
+    }
+    restore_extra_hit_order_both(arena, ours, i, &order)
 }
 
 fn physics_edit(
@@ -2308,6 +2358,11 @@ fn apply_action(
         Action::RestoreProxyOrder => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 restore_proxy_orders(arena, ours, i as u32, scenario.cars.len(), rng)?;
+            }
+        }
+        Action::RestoreExtraHitOrder => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                restore_extra_hit_orders(arena, ours, i as u32, scenario.cars.len(), rng)?;
             }
         }
         Action::CarsIntoSleepingBall(count) => {

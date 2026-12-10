@@ -594,6 +594,13 @@ unsafe extern "C" {
         ball_position: u32,
         restored: *mut bool,
     ) -> i32;
+    fn rsc_batch_restore_ball_extra_hit_order(
+        batch: *mut RscBatch,
+        arena: u32,
+        car_order: *const u32,
+        num_cars: u32,
+        restored: *mut bool,
+    ) -> i32;
     fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
     fn rsc_batch_sleep_ball(batch: *mut RscBatch, arena: u32) -> i32;
@@ -1344,6 +1351,27 @@ impl Batch {
                 )
             },
             "rsc_batch_restore_dynamic_proxy_order",
+        )?;
+        Ok(restored)
+    }
+
+    pub fn restore_ball_extra_hit_order(
+        &mut self,
+        arena: u32,
+        car_order: &[u32],
+    ) -> Result<bool, String> {
+        let mut restored = false;
+        check(
+            unsafe {
+                rsc_batch_restore_ball_extra_hit_order(
+                    self.0,
+                    arena,
+                    car_order.as_ptr(),
+                    car_order.len() as u32,
+                    &mut restored,
+                )
+            },
+            "rsc_batch_restore_ball_extra_hit_order",
         )?;
         Ok(restored)
     }

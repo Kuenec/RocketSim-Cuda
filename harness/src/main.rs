@@ -526,6 +526,25 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(sleeping_ball_two_cars);
 
+    let mut extra_hit_order = base(
+        "soccar_2v2_extra_hit_order".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    extra_hit_order.arenas = 16;
+    extra_hit_order.ticks = scale(3000);
+    extra_hit_order.seed = 552;
+    extra_hit_order.actions = (0..30)
+        .flat_map(|k| {
+            let at = scale(100) * k + 1;
+            [
+                (at, Action::RestoreExtraHitOrder),
+                (at, Action::CarsIntoSleepingBall(2)),
+            ]
+        })
+        .collect();
+    out.push(extra_hit_order);
+
     for (mode, cars, seed) in [
         (GameMode::Soccar, team_layout(3, 3, 0), 549),
         (GameMode::Snowday, team_layout(2, 2, 0), 550),
