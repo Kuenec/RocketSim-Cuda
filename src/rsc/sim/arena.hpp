@@ -594,16 +594,12 @@ RS_HD void arena_update_world_contact_normal(Arena &a, const StepScratch &sc) {
       if (sc.groups[g].car_idx != car_idx) {
         continue;
       }
-      Vec3A sum = sc.groups[g].sum;
-      float len_sq = sum.length_squared();
-      if (len_sq >= 1e-8f) {
-        total += sum / sqrt_f32(len_sq);
-      }
+      total += sc.groups[g].sum;
     }
     float len_sq = total.length_squared();
     if (len_sq >= 1e-8f) {
       CarCache &cache = a.cars[car_idx].state.cache;
-      Vec3A normal = total / sqrt_f32(len_sq);
+      Vec3A normal = total * (1.0f / sqrt_f32(len_sq));
       cache.has_world_contact_normal = true;
       cache.world_contact_normal = normal;
       cache.has_last_world_contact_normal = true;
