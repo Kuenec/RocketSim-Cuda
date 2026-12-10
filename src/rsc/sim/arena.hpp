@@ -639,7 +639,7 @@ RS_HD void front_item_finish(Arena &a, World &w, uint32_t item, RigidBody &rb) {
   if (!car.state.is_auto_flipping) {
     reproject_car_velocities(rb);
   }
-  car_apply_flip_zdamp_prepass(car, w);
+  car_apply_flip_zdamp_prepass(car, w, a.mutators.car_mass);
 }
 
 RS_HD bool front_item_is_demoed_car(const Arena &a, uint32_t item) {

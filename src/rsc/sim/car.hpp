@@ -827,9 +827,20 @@ RS_HD Mat3A world_inertia_columns(const Mat3A &inverse_inertia) {
   return Mat3A::from_cols(x0 * scale, x1 * scale, x2 * scale);
 }
 
+RS_HD void car_apply_world_torque(RigidBody &body, Vec3A torque) {
+  if (torque == Vec3A::zero()) {
+    return;
+  }
+  const Mat3A inverse_inertia = body.inv_inertia_tensor_world;
+  Mat3A inertia = world_inertia_columns(inverse_inertia);
+  Vec3A torque_bt = inertia * torque;
+  Vec3A angular_delta = inverse_inertia * torque_bt * consts::tick_time;
+  body.add_angular_impulse(angular_delta, false, true);
+}
+
 RS_HD void car_apply_air_control(RigidBody &body, const QuatAxes &axes,
-                                 Vec3A ang_vel, Vec3A inputs,
-                                 float pitch_scale) {
+                                 Vec3A ang_vel, Vec3A inputs, float pitch_scale,
+                                 Vec3A lead_torque, Vec3A deferred_torque) {
   using namespace consts::car::air_control;
   float pitch_input = inputs.x * pitch_scale;
   float pitch_torque = (torque_x * -pitch_input) * rotator_to_rad;
@@ -854,17 +865,25 @@ RS_HD void car_apply_air_control(RigidBody &body, const QuatAxes &axes,
   };
   bool apply_control = reaches_body(control);
   bool apply_damping = reaches_body(damping);
-  if (!apply_control && !apply_damping) {
+  bool apply_lead = lead_torque != Vec3A::zero();
+  bool apply_deferred = deferred_torque != Vec3A::zero();
+  if (!apply_lead && !apply_control && !apply_damping && !apply_deferred) {
     return;
   }
   const Mat3A inverse_inertia = body.inv_inertia_tensor_world;
   Mat3A inertia = world_inertia_columns(inverse_inertia);
   Vec3A torque = Vec3A::zero();
+  if (apply_lead) {
+    torque += inertia * lead_torque;
+  }
   if (apply_control) {
     torque += inertia * control;
   }
   if (apply_damping) {
     torque += inertia * damping;
+  }
+  if (apply_deferred) {
+    torque += inertia * deferred_torque;
   }
   Vec3A angular_delta = inverse_inertia * torque * consts::tick_time;
   body.add_angular_impulse(angular_delta, false, true);
@@ -908,13 +927,13 @@ RS_HD void three_wheel_apply_jump_torque(RigidBody &rb,
       car_torque_delta(tick_start_basis, rb.inv_inertia_local, torque);
 }
 
-RS_HD void three_wheel_apply_air_torque(RigidBody &rb) {
+RS_HD Vec3A three_wheel_air_torque(const RigidBody &rb) {
   Vec3A torque;
   if (!three_wheel_seeded_torque(
           rb, consts::car::three_wheel::boost_air_torque(), torque)) {
-    return;
+    return Vec3A::zero();
   }
-  rb.ang_vel += torque * consts::tick_time;
+  return torque;
 }
 
 RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
@@ -928,10 +947,11 @@ RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
   bool allow_air = num_in_contact == 0;
   bool air_blocked =
       car.info.config.three_wheels && s.cache.has_world_contact_normal;
-  if (car.info.config.three_wheels && allow_air && s.is_boosting &&
-      !s.cache.has_world_contact_normal) {
-    three_wheel_apply_air_torque(rb);
-  }
+  Vec3A lead_torque = car.info.config.three_wheels && allow_air &&
+                              s.is_boosting && !s.cache.has_world_contact_normal
+                          ? three_wheel_air_torque(rb)
+                          : Vec3A::zero();
+  Vec3A flip_world_torque = Vec3A::zero();
   if (s.is_flipping && allow_dodge && s.flip_rel_torque != Vec3A::zero()) {
     Vec3A rel = s.flip_rel_torque;
     float pitch_scale = 1.0f;
@@ -945,15 +965,13 @@ RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
     Vec3A dodge_torque = round_ties_even_vec3a(
         {rel.x * car::flip::torque_x, rel.y * car::flip::torque_y, 0.0f});
     dodge_torque.y *= pitch_scale;
-    dodge_torque *= tick_time;
-    Vec3A world_torque{
+    flip_world_torque = {
         (dodge_torque.y * axes.right.x + dodge_torque.x * axes.forward.x) +
             dodge_torque.z * axes.up.x,
         (dodge_torque.y * axes.right.y + dodge_torque.x * axes.forward.y) +
             dodge_torque.z * axes.up.y,
         (dodge_torque.y * axes.right.z + dodge_torque.x * axes.forward.z) +
             dodge_torque.z * axes.up.z};
-    rb.add_angular_impulse(world_torque, false, true);
   }
   if (allow_air && !air_blocked) {
     Vec3A inputs = quantize_axis_inputs(s.controls.pyr());
@@ -961,9 +979,8 @@ RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
         prev_is_flipping || s.is_flipping ||
         (s.has_flipped && prev_flip_time < car::flip::pitchlock_extra_time);
     float pitch_torque_scale = pitch_locked ? 0.0f : 1.0f;
-    car_apply_air_control(rb, axes, s.phys.ang_vel, inputs, pitch_torque_scale);
-  }
-  if (allow_air && !air_blocked) {
+    car_apply_air_control(rb, axes, s.phys.ang_vel, inputs, pitch_torque_scale,
+                          lead_torque, flip_world_torque);
     float throttle_scale = s.is_boosting ? 1.0f : quant_throttle;
     if (throttle_scale != 0.0f) {
       float mass = mut.car_mass;
@@ -972,6 +989,8 @@ RS_HD void car_update_air_torque(Car &car, RigidBody &rb,
                     uu_to_bt;
       linear_force += force;
     }
+  } else {
+    car_apply_world_torque(rb, flip_world_torque);
   }
 }
 
@@ -1275,7 +1294,7 @@ RS_HD void car_update_auto_flip(Car &car, RigidBody &rb,
   }
 }
 
-RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w) {
+RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w, float car_mass) {
   using namespace consts;
   const CarState &s = car.state;
   if (s.is_demoed || s.cache.is_on_ground || !s.is_flipping) {
@@ -1287,7 +1306,13 @@ RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w) {
   }
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   if (rb.lin_vel.z < 0.0f || s.flip_time < car::flip::z_damp_end) {
-    rb.lin_vel.z *= 1.0f - car::flip::z_damp_120;
+    Vec3A vel_uu = quantize_velocity_uu(rb.lin_vel * bt_to_uu);
+    float dv_uu = (-vel_uu.z) * car::flip::z_damp_120;
+    if (abs_f32(dv_uu) >= car::flip::z_damp_min_speed) {
+      float inv_mass = 1.0f / car_mass;
+      float impulse = (dv_uu * uu_to_bt) * (1.0f / inv_mass);
+      rb.lin_vel.z += impulse * inv_mass;
+    }
   }
 }
 

@@ -151,6 +151,7 @@ inline constexpr float doublejump_max_delay = 1.25f;
 }
 namespace flip {
 inline constexpr float z_damp_120 = 0.35f;
+inline constexpr float z_damp_min_speed = 1.0e-4f;
 inline constexpr float z_damp_start = 0.15f;
 inline constexpr float z_damp_end = 0.21f;
 inline constexpr float torque_time = 0.65f;
