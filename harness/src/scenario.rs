@@ -6,8 +6,8 @@ use rocketsim::physics::{
 };
 use rocketsim::{
     Arena, ArenaConfig, ArenaEvent, ArenaMemWeightMode, ArenaState, BallRotationMode, BallState,
-    BoostPadConfig, BoostPadState, CarBodyConfig, CarControls, CarCore, DemoMode, GameMode, Mat3A,
-    MutatorConfig, PhysState, Team, TileDamageState, TileStates, Vec3A,
+    BoostPadConfig, BoostPadState, CarBodyConfig, CarControls, CarCore, DemoMode, GameMode,
+    LinearPieceCurve, Mat3A, MutatorConfig, PhysState, Team, TileDamageState, TileStates, Vec3A,
 };
 use serde::Serialize;
 
@@ -206,6 +206,48 @@ pub struct Scenario {
     pub physics_access: bool,
     pub no_ball_rot: bool,
     pub ball_rotation: BallRotationMode,
+    pub body_steering: BodySteering,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BodySteering {
+    Preset,
+    StoredCurves,
+}
+
+type SteeringPoints = ([(f32, f32); 6], [(f32, f32); 2]);
+
+fn stored_steering(car_index: usize) -> SteeringPoints {
+    let three_wheel_steer = [
+        (0.0, 0.342_473),
+        (2300.0, 0.034_837),
+        (2300.0, 0.034_837),
+        (2300.0, 0.034_837),
+        (2300.0, 0.034_837),
+        (2300.0, 0.034_837),
+    ];
+    let default_powerslide = [(0.0, 0.392_35), (2500.0, 0.126_10)];
+    match car_index % 3 {
+        0 => (three_wheel_steer, default_powerslide),
+        1 => (
+            three_wheel_steer,
+            [
+                (0.0, 24.427_292_f32.to_radians()),
+                (2500.0, 7.443_766_f32.to_radians()),
+            ],
+        ),
+        _ => (
+            [
+                (0.0, 0.533_56),
+                (500.0, 0.319_30),
+                (1000.0, 0.182_03),
+                (1500.0, 0.105_70),
+                (1750.0, 0.085_07),
+                (3000.0, 0.034_54),
+            ],
+            default_powerslide,
+        ),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1452,6 +1494,11 @@ fn batch_desc(
         if let Some(growth_uu) = custom_hitbox_growth_uu(index) {
             config.hitbox_size.x += growth_uu;
         }
+        if scenario.body_steering == BodySteering::StoredCurves {
+            let (steer, powerslide) = stored_steering(index);
+            config.steer_angle_curve = steer.map(|(x, y)| ffi::CurvePoint { x, y });
+            config.powerslide_steer_angle_curve = powerslide.map(|(x, y)| ffi::CurvePoint { x, y });
+        }
         cars.push(ffi::CarSpec {
             team: team as u8,
             config,
@@ -1603,6 +1650,12 @@ pub fn run(
                     let mut size = config.hitbox_size();
                     size.x += growth_uu;
                     config = config.with_hitbox_size(size);
+                }
+                if scenario.body_steering == BodySteering::StoredCurves {
+                    let (steer, powerslide) = stored_steering(index);
+                    config = config
+                        .with_steer_angle_curve(LinearPieceCurve::new(steer))
+                        .with_powerslide_steer_angle_curve(LinearPieceCurve::new(powerslide));
                 }
                 arena.add_car(team, config);
             }

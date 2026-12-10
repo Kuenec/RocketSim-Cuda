@@ -13,8 +13,8 @@ use rocketsim::{BallRotationMode, CarControls, DemoMode, GameMode, Team};
 use rocketsim_test::rlpr::Recording;
 
 use scenario::{
-    Action, Backend, CarOrder, CarStatePath, ControlSource, ManifoldCacheEdit, ManifoldReversal,
-    MutatorChange, PadDueStep, Scenario,
+    Action, Backend, BodySteering, CarOrder, CarStatePath, ControlSource, ManifoldCacheEdit,
+    ManifoldReversal, MutatorChange, PadDueStep, Scenario,
 };
 
 enum Command {
@@ -208,6 +208,7 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         physics_access: false,
         no_ball_rot: false,
         ball_rotation: BallRotationMode::Simulated,
+        body_steering: BodySteering::Preset,
     };
 
     let mut long = base(
@@ -610,6 +611,27 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         })
         .collect();
     out.push(held_jump_states);
+
+    let mut stored_steering = base(
+        "soccar_4v4_stored_steering".into(),
+        GameMode::Soccar,
+        team_layout(4, 4, 0),
+    );
+    stored_steering.arenas = 16;
+    stored_steering.ticks = scale(2000);
+    stored_steering.seed = 567;
+    stored_steering.body_steering = BodySteering::StoredCurves;
+    stored_steering.actions = (0..10)
+        .map(|k| {
+            let place = if k % 2 == 0 {
+                Action::CarsAtMaxSpeed
+            } else {
+                Action::KickoffSeeded
+            };
+            (scale(200) * k + 1, place)
+        })
+        .collect();
+    out.push(stored_steering);
 
     let mut mesh_first_seeds = base(
         "soccar_2v2_mesh_first_seeds".into(),
