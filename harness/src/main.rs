@@ -368,6 +368,24 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         }
     }
 
+    for ticks_per_step in [1, 8] {
+        let mut overdriven = base(
+            format!("soccar_2v2_overdriven_controls_x{ticks_per_step}"),
+            GameMode::Soccar,
+            team_layout(2, 2, 3),
+        );
+        overdriven.arenas = 8;
+        overdriven.ticks = scale(3000);
+        overdriven.ticks_per_step = ticks_per_step;
+        overdriven.controls = ControlSource::Overdriven;
+        overdriven.seed = 510 + ticks_per_step as u64;
+        overdriven.actions = vec![
+            (scale(1000), Action::KickoffUnseeded),
+            (scale(2000), Action::CarsCollide),
+        ];
+        out.push(overdriven);
+    }
+
     let mut multi = base(
         "soccar_2v2_multitick".into(),
         GameMode::Soccar,

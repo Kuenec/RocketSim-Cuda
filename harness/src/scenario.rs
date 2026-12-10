@@ -62,12 +62,12 @@ impl SplitMix {
         lo + (hi - lo) * self.unit()
     }
 
-    fn axis(&mut self) -> f32 {
+    fn axis(&mut self, limit: f32) -> f32 {
         match self.below(6) {
-            0 => -1.0,
-            1 => 1.0,
+            0 => -limit,
+            1 => limit,
             2 => 0.0,
-            _ => self.range(-1.0, 1.0),
+            _ => self.range(-limit, limit),
         }
     }
 }
@@ -76,6 +76,7 @@ impl SplitMix {
 pub enum ControlSource {
     Idle,
     Random,
+    Overdriven,
     Recording(Arc<Vec<Vec<CarControls>>>),
 }
 
@@ -857,15 +858,19 @@ pub fn run(
             for c in 0..num_cars {
                 let controls = match &scenario.controls {
                     ControlSource::Idle => CarControls::DEFAULT,
-                    ControlSource::Random => {
+                    ControlSource::Random | ControlSource::Overdriven => {
+                        let limit = match scenario.controls {
+                            ControlSource::Overdriven => 3.0,
+                            _ => 1.0,
+                        };
                         let st = &mut control_states[a * num_cars + c];
                         if st.hold == 0 {
                             st.current = CarControls {
-                                throttle: rng.axis(),
-                                steer: rng.axis(),
-                                pitch: rng.axis(),
-                                yaw: rng.axis(),
-                                roll: rng.axis(),
+                                throttle: rng.axis(limit),
+                                steer: rng.axis(limit),
+                                pitch: rng.axis(limit),
+                                yaw: rng.axis(limit),
+                                roll: rng.axis(limit),
                                 jump: rng.below(5) == 0,
                                 boost: rng.below(3) == 0,
                                 handbrake: rng.below(8) == 0,
