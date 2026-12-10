@@ -366,7 +366,7 @@ RS_HD void solver_finish_body(RigidBody &body, const SolverBody &s,
       s.turn_vel.length_squared() != 0.0f) {
     Affine3A world_trans = body.world_trans;
     Quat world_rot = body.world_quat;
-    if (body.collision_flags & k_flag_no_angular_motion) {
+    if (!body.applies_split_turn()) {
       integrate_trans_no_rot(world_trans.translation, s.push_vel, time_step);
     } else {
       integrate_trans(world_trans, world_rot, body.basis_rotation(), s.push_vel,

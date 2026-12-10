@@ -262,6 +262,20 @@ struct RigidBody {
     accum_ang_vel = Vec3A::zero();
   }
 
+  RS_HD bool applies_split_turn() const {
+    if (user_idx != UserInfoType::Ball) {
+      return true;
+    }
+    if (collision_flags & k_flag_no_angular_motion) {
+      return false;
+    }
+    if (!(collision_flags & k_flag_lock_rotation)) {
+      return true;
+    }
+    return inv_inertia_local.x != inv_inertia_local.y ||
+           inv_inertia_local.y != inv_inertia_local.z;
+  }
+
   RS_HD void update_inertia_tensor() {
     inv_inertia_tensor_world =
         get_inertia_tensor(world_trans.matrix3, inv_inertia_local);

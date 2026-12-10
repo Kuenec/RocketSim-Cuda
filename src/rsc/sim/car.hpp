@@ -755,53 +755,6 @@ RS_HD Vec3A car_sticky_force(const Car &car, Vec3A upwards_dir,
   return ((upwards_dir * sticky_accel) * uu_to_bt) * mut.car_mass;
 }
 
-RS_HD float inertia_row_dot(const float *a, const float *b) {
-  return (a[0] * b[0] + a[1] * b[1]) + a[2] * b[2];
-}
-
-RS_HD float inertia_cofactor(const float (&rows)[3][3], int r1, int c1, int r2,
-                             int c2) {
-  return rows[r1][c1] * rows[r2][c2] - rows[r1][c2] * rows[r2][c1];
-}
-
-RS_HD Vec3A car_torque_delta(const Mat3A &tick_start_basis,
-                             Vec3A inv_inertia_local, Vec3A torque) {
-  Vec3A forward = tick_start_basis.x_axis;
-  Vec3A right = tick_start_basis.y_axis;
-  Vec3A up = tick_start_basis.z_axis;
-  const float basis[3][3] = {{forward.x, right.x, up.x},
-                             {forward.y, right.y, up.y},
-                             {forward.z, right.z, up.z}};
-  float rows[3][3];
-  for (int i = 0; i < 3; ++i) {
-    float s0 = basis[i][0] * inv_inertia_local.x;
-    float s1 = basis[i][1] * inv_inertia_local.y;
-    float s2 = basis[i][2] * inv_inertia_local.z;
-    for (int k = 0; k < 3; ++k) {
-      rows[i][k] = (s0 * basis[k][0] + s1 * basis[k][1]) + s2 * basis[k][2];
-    }
-  }
-  float cx = inertia_cofactor(rows, 1, 1, 2, 2);
-  float cy = inertia_cofactor(rows, 1, 2, 2, 0);
-  float cz = inertia_cofactor(rows, 1, 0, 2, 1);
-  float det = (rows[0][0] * cx + rows[0][1] * cy) + rows[0][2] * cz;
-  float scale = det != 0.0f ? 1.0f / det : 0.0f;
-  const float inverse[3][3] = {
-      {cx * scale, inertia_cofactor(rows, 0, 2, 2, 1) * scale,
-       inertia_cofactor(rows, 0, 1, 1, 2) * scale},
-      {cy * scale, inertia_cofactor(rows, 0, 0, 2, 2) * scale,
-       inertia_cofactor(rows, 0, 2, 1, 0) * scale},
-      {cz * scale, inertia_cofactor(rows, 0, 1, 2, 0) * scale,
-       inertia_cofactor(rows, 0, 0, 1, 1) * scale}};
-  const float torque_parts[3] = {torque.x, torque.y, torque.z};
-  const float torque_impulse[3] = {inertia_row_dot(inverse[0], torque_parts),
-                                   inertia_row_dot(inverse[1], torque_parts),
-                                   inertia_row_dot(inverse[2], torque_parts)};
-  return {inertia_row_dot(rows[0], torque_impulse),
-          inertia_row_dot(rows[1], torque_impulse),
-          inertia_row_dot(rows[2], torque_impulse)};
-}
-
 RS_HD Mat3A world_inertia_columns(const Mat3A &inverse_inertia) {
   Vec3A a = inverse_inertia.x_axis;
   Vec3A b = inverse_inertia.y_axis;
@@ -819,6 +772,20 @@ RS_HD Mat3A world_inertia_columns(const Mat3A &inverse_inertia) {
   float det = (p.x + p.y) + p.z;
   float scale = det != 0.0f ? 1.0f / det : 0.0f;
   return Mat3A::from_cols(x0 * scale, x1 * scale, x2 * scale);
+}
+
+RS_HD Vec3A car_torque_delta(const Mat3A &tick_start_basis,
+                             Vec3A inv_inertia_local, Vec3A torque) {
+  Mat3A rows =
+      RigidBody::get_inertia_tensor(tick_start_basis, inv_inertia_local);
+  return rows.transpose_mul_vec3a(world_inertia_columns(rows) * torque);
+}
+
+RS_HD Vec3A car_torque_delta_transposed(const Mat3A &tick_start_basis,
+                                        Vec3A inv_inertia_local, Vec3A torque) {
+  Mat3A rows =
+      RigidBody::get_inertia_tensor(tick_start_basis, inv_inertia_local);
+  return rows * (world_inertia_columns(rows) * torque);
 }
 
 RS_HD void car_apply_world_torque(RigidBody &body, Vec3A torque) {
@@ -1130,7 +1097,8 @@ car_update_double_jump_or_flip(Car &car, RigidBody &rb, const World &w,
 }
 
 RS_HD void car_update_auto_roll(Car &car, RigidBody &rb, int num_in_contact,
-                                bool &has_cached_up, Vec3A &cached_up) {
+                                bool &has_cached_up, Vec3A &cached_up,
+                                const Mat3A &tick_start_basis) {
   using namespace consts;
   CarState &s = car.state;
   if (!car.sticky_gate_prev && !s.cache.has_world_contact_normal) {
@@ -1147,21 +1115,24 @@ RS_HD void car_update_auto_roll(Car &car, RigidBody &rb, int num_in_contact,
     ground_up = s.cache.world_contact_normal;
   }
   Vec3A ground_down = -ground_up;
-  Vec3A fwd = s.forward_dir();
-  Vec3A right = s.right_dir();
+  QuatAxes axes = quat_axes(rb.world_quat);
+  Vec3A fwd = axes.forward;
+  Vec3A right = axes.right;
   Vec3A cross_right = ground_up.cross(fwd);
   Vec3A cross_forward = ground_down.cross(cross_right);
-  float right_factor = 1.0f - clamp_f32(right.dot(cross_right), 0.0f, 1.0f);
-  float forward_factor = 1.0f - clamp_f32(fwd.dot(cross_forward), 0.0f, 1.0f);
-  Vec3A torque_dir_right = fwd * -signum_f32(right.dot(ground_up));
-  Vec3A torque_dir_forward = right * signum_f32(fwd.dot(ground_up));
-  Vec3A torque_right = torque_dir_right * right_factor;
-  Vec3A torque_forward = torque_dir_forward * forward_factor;
+  float right_dot = clamp_f32(right.dot(cross_right), 0.0f, 1.0f);
+  float forward_dot = clamp_f32(fwd.dot(cross_forward), 0.0f, 1.0f);
+  Vec3A forward_axis = right.dot(ground_up) >= 0.0f ? -fwd : fwd;
+  Vec3A right_axis = fwd.dot(ground_up) < 0.0f ? -right : right;
+  float right_factor = (1.0f - right_dot) * car::autoroll::torque;
+  float forward_factor = (1.0f - forward_dot) * car::autoroll::torque;
+  Vec3A torque = right_axis * forward_factor + forward_axis * right_factor;
   constexpr float force_scale = car::autoroll::force * uu_to_bt * tick_time;
-  constexpr float torque_scale = car::autoroll::torque * tick_time;
+  Vec3A delta = car_torque_delta_transposed(tick_start_basis,
+                                            rb.inv_inertia_local, torque) *
+                tick_time;
   rb.add_linear_impulse(ground_down * force_scale, false, true);
-  rb.add_angular_impulse((torque_forward + torque_right) * torque_scale, false,
-                         true);
+  rb.add_angular_impulse(delta, false, true);
 }
 
 RS_HD void car_update_boost(Car &car, const RigidBody &rb,
@@ -1384,7 +1355,8 @@ RS_HD Vec3A car_apply_pre_tick_forces(Car &car, RigidBody &rb,
                                       const MutatorConfig &mut,
                                       float quant_throttle, int num_in_contact,
                                       FlipPhase flip, bool has_cached_up,
-                                      Vec3A cached_up, Vec3A prior_sticky) {
+                                      Vec3A cached_up, Vec3A prior_sticky,
+                                      const Mat3A &tick_start_basis) {
   CarState &s = car.state;
   Vec3A linear_force = Vec3A::zero();
   if (has_cached_up) {
@@ -1399,7 +1371,8 @@ RS_HD Vec3A car_apply_pre_tick_forces(Car &car, RigidBody &rb,
   if (quant_throttle != 0.0f && !car.info.config.three_wheels &&
       !s.is_flipping && !flip.ended && world_wheels < 4 &&
       (world_wheels > 0 || s.cache.has_world_contact_normal)) {
-    car_update_auto_roll(car, rb, world_wheels, has_cached_up, cached_up);
+    car_update_auto_roll(car, rb, world_wheels, has_cached_up, cached_up,
+                         tick_start_basis);
   }
   s.cache.has_world_contact_normal = false;
   s.cache.world_contact_normal = Vec3A::zero();
@@ -1456,9 +1429,9 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
       has_prior_up ? car_sticky_force(car, prior_up, wheel_forward_speed_uu,
                                       quant_throttle, mut)
                    : Vec3A::zero();
-  Vec3A linear_force =
-      car_apply_pre_tick_forces(car, rb, mut, quant_throttle, num_in_contact,
-                                flip, has_prior_up, prior_up, prior_sticky);
+  Vec3A linear_force = car_apply_pre_tick_forces(
+      car, rb, mut, quant_throttle, num_in_contact, flip, has_prior_up,
+      prior_up, prior_sticky, tick_start_basis);
   if (deferred_throttle) {
     car_apply_tick_force(rb, mut, linear_force);
     *deferred_throttle = quant_throttle;
