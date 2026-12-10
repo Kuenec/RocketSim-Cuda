@@ -182,6 +182,19 @@ RS_HD void sweep_reconcile_plane_pairs(World &w) {
       }
     }
   }
+  uint8_t seeded[k_max_dyn_bodies] = {};
+  for (uint32_t m = 0; m < a.num_manifolds; ++m) {
+    uint32_t body0 = manifold_key_body0(a.manifold_keys[m]);
+    uint32_t body1 = manifold_key_body1(a.manifold_keys[m]);
+    for (uint32_t p = 0; p < s.num_planes; ++p) {
+      uint32_t plane_body = w.proxy(s.planes[p].handle).client_obj_idx;
+      if (body0 == plane_body && body1 >= s.num_static_bodies) {
+        seeded[body1 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
+      } else if (body1 == plane_body && body0 >= s.num_static_bodies) {
+        seeded[body0 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
+      }
+    }
+  }
   for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {
     uint16_t handle = static_cast<uint16_t>(a.dyn_bodies[i].broadphase_handle);
     const HandleEdges &edges = a.handle_edges[handle];
@@ -196,11 +209,16 @@ RS_HD void sweep_reconcile_plane_pairs(World &w) {
       const PlaneBounds &plane = s.planes[p];
       bool overlap = plane_bounds_overlap(plane, min, max);
       bool has_pair = (held >> p) & 1u;
-      if (overlap && !has_pair) {
-        pair_cache_add(w, handle, plane.handle);
-      } else if (!overlap && has_pair) {
+      if (overlap) {
+        if (!has_pair) {
+          pair_cache_add(w, handle, plane.handle);
+        }
+      } else if (has_pair) {
         pair_cache_remove_stable(
             w, static_cast<uint32_t>(find_pair(a, plane.handle, handle)));
+      } else if (((seeded[i] >> p) & 1u) != 0) {
+        dispatcher_release_manifold(w, a.dyn_bodies[i].world_array_idx,
+                                    w.proxy(plane.handle).client_obj_idx);
       }
     }
   }

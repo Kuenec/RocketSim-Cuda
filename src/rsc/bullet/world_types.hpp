@@ -20,6 +20,16 @@ inline constexpr int k_max_manifolds = 128;
 inline constexpr int k_max_hull_points = 40;
 inline constexpr int k_max_static_planes = 6;
 
+static_assert(k_max_static_bodies + k_max_dyn_bodies <= 0x10000);
+
+RS_HDI uint32_t manifold_key(uint32_t body0, uint32_t body1) {
+  return body0 | (body1 << 16);
+}
+
+RS_HDI uint32_t manifold_key_body0(uint32_t key) { return key & 0xffffu; }
+
+RS_HDI uint32_t manifold_key_body1(uint32_t key) { return key >> 16; }
+
 enum ErrorFlag : uint32_t {
   k_error_pairs_overflow = 1u << 0,
   k_error_manifolds_overflow = 1u << 1,

@@ -1535,13 +1535,17 @@ RS_HD void car_limit_auto_flip_spin(const Car &car, RigidBody &rb) {
   }
 }
 
-RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
-                                const MutatorConfig &mut,
-                                Mat3A &tick_start_basis,
-                                CarTickStart &tick_start,
-                                const Mat3A *car_inertia_bases,
-                                const VehicleHit *precomputed_hits,
-                                float *deferred_throttle) {
+struct CarPreTick {
+  Vec3A jump_force;
+  Vec3A lin_vel_before_jump;
+  FlipPhase flip;
+  float forward_speed_uu;
+};
+
+RS_HDI bool car_pre_tick_begin(Car &car, World &w, Rng &rng, GameMode mode,
+                               const MutatorConfig &mut,
+                               Mat3A &tick_start_basis,
+                               CarTickStart &tick_start, CarPreTick &pre) {
   using namespace consts;
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   CarState &s = car.state;
@@ -1549,24 +1553,35 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
                              tick_start)) {
     return false;
   }
-  float quant_throttle = quantize_axis_input(s.controls.throttle);
   car_release_jump_block(s);
   Vec3A forward = quat_rotate(rb.world_quat, {1.0f, 0.0f, 0.0f});
-  Vec3A lin_vel_before_jump = rb.lin_vel;
+  pre.lin_vel_before_jump = rb.lin_vel;
   Vec3A vel_uu =
-      car_quantized_drive_velocity(tick_start.vel, lin_vel_before_jump);
-  float forward_speed_uu = forward.dot(vel_uu);
+      car_quantized_drive_velocity(tick_start.vel, pre.lin_vel_before_jump);
+  pre.forward_speed_uu = forward.dot(vel_uu);
   bool jump_pressed = s.controls.jump && !s.cache.prev_controls.jump;
-  int num_in_contact = s.num_wheels_in_contact();
-  Vec3A jump_force;
-  FlipPhase flip =
-      car_update_jump_and_flip(car, rb, w, mut, jump_pressed, forward_speed_uu,
-                               tick_start_basis, jump_force);
+  pre.flip = car_update_jump_and_flip(car, rb, w, mut, jump_pressed,
+                                      pre.forward_speed_uu, tick_start_basis,
+                                      pre.jump_force);
   s.cache.jump_inactive =
       s.is_jumping ? 0.0f : s.cache.jump_inactive + tick_time;
+  return true;
+}
+
+RS_HDI void car_pre_tick_finish(Car &car, World &w, const MutatorConfig &mut,
+                                const CarPreTick &pre,
+                                const Mat3A *car_inertia_bases,
+                                const VehicleHit *precomputed_hits,
+                                float *deferred_throttle) {
+  using namespace consts;
+  RigidBody &rb = w.dyn_body(car.rigid_body_idx);
+  CarState &s = car.state;
+  float quant_throttle = quantize_axis_input(s.controls.throttle);
+  Vec3A forward = quat_rotate(rb.world_quat, {1.0f, 0.0f, 0.0f});
+  int num_in_contact = s.num_wheels_in_contact();
   float wheel_forward_speed_uu =
-      rb.lin_vel == lin_vel_before_jump
-          ? forward_speed_uu
+      rb.lin_vel == pre.lin_vel_before_jump
+          ? pre.forward_speed_uu
           : forward.dot(quantize_velocity_uu(rb.lin_vel * bt_to_uu));
   car_update_wheel_controls(car, wheel_forward_speed_uu, quant_throttle);
   bool refresh_sticky = car.refresh_sticky_on_step;
@@ -1579,26 +1594,25 @@ RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
                    : Vec3A::zero();
   Vec3A linear_force =
       car_apply_pre_tick_forces(car, rb, mut, quant_throttle, num_in_contact,
-                                flip, has_prior_up, prior_up, prior_sticky);
+                                pre.flip, has_prior_up, prior_up, prior_sticky);
   if (deferred_throttle) {
-    car_apply_tick_force(rb, mut, linear_force, jump_force);
+    car_apply_tick_force(rb, mut, linear_force, pre.jump_force);
     *deferred_throttle = quant_throttle;
-    return true;
+    return;
   }
   car.vehicle.update(w, tick_time, s.handbrake_val, quant_throttle,
                      car.info.config.three_wheels, precomputed_hits,
                      car_inertia_bases);
   if (refresh_sticky && car.vehicle.num_world_contacts() != 0) {
     Vec3A upwards_dir = car.vehicle.get_upwards_dir_from_wheel_contacts(rb);
-    linear_force = car_sticky_force(car, upwards_dir, forward_speed_uu,
+    linear_force = car_sticky_force(car, upwards_dir, pre.forward_speed_uu,
                                     quant_throttle, mut) +
                    linear_force;
   }
-  car_apply_tick_force(rb, mut, linear_force, jump_force);
+  car_apply_tick_force(rb, mut, linear_force, pre.jump_force);
   car_limit_auto_flip_spin(car, rb);
   car_update_contact_state(car, w);
   car_update_jump_rearm(s);
-  return true;
 }
 
 RS_HDI void car_post_tick_update(Car &car, const RigidBody &rb,

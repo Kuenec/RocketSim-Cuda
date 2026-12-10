@@ -236,6 +236,7 @@ struct BallExtraHit {
 struct StepScratch {
   bool was_on_ground[k_max_cars];
   bool vehicle_run[k_max_cars];
+  CarPreTick pre_ticks[k_max_cars];
   float real_throttle[k_max_cars];
   Mat3A tick_start_basis[k_max_cars];
   CarTickStart tick_start[k_max_cars];
@@ -735,12 +736,20 @@ RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
   World w = arena_world(st, a);
   for (uint32_t k = 0; k < a.num_cars; ++k) {
     uint32_t c = a.car_update_order[k];
-    bool was_on_ground = a.cars[c].state.cache.is_on_ground;
-    car_pre_tick_update(a.cars[c], w, a.rng, st.mode, a.mutators,
-                        sc.tick_start_basis[c], sc.tick_start[c],
+    sc.was_on_ground[c] = a.cars[c].state.cache.is_on_ground;
+    sc.vehicle_run[c] = car_pre_tick_begin(a.cars[c], w, a.rng, st.mode,
+                                           a.mutators, sc.tick_start_basis[c],
+                                           sc.tick_start[c], sc.pre_ticks[c]);
+  }
+  for (uint32_t k = 0; k < a.num_cars; ++k) {
+    uint32_t c = a.car_update_order[k];
+    if (!sc.vehicle_run[c]) {
+      continue;
+    }
+    car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
                         sc.tick_start_basis, precast ? sc.rays[c] : nullptr,
                         nullptr);
-    if (!was_on_ground && a.cars[c].state.cache.is_on_ground) {
+    if (!sc.was_on_ground[c] && a.cars[c].state.cache.is_on_ground) {
       arena_push_car_landed(a, c);
     }
   }
@@ -926,10 +935,15 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
   if (plan == CarPhasePlan::Parallel) {
     for (uint32_t c = lanes.lane; c < a.num_cars; c += lanes.size) {
       sc.was_on_ground[c] = a.cars[c].state.cache.is_on_ground;
-      sc.vehicle_run[c] = car_pre_tick_update(
-          a.cars[c], w, a.rng, st.mode, a.mutators, sc.tick_start_basis[c],
-          sc.tick_start[c], sc.tick_start_basis, sc.rays[c],
-          per_wheel ? &sc.real_throttle[c] : nullptr);
+      CarPreTick pre;
+      sc.vehicle_run[c] =
+          car_pre_tick_begin(a.cars[c], w, a.rng, st.mode, a.mutators,
+                             sc.tick_start_basis[c], sc.tick_start[c], pre);
+      if (sc.vehicle_run[c]) {
+        car_pre_tick_finish(a.cars[c], w, a.mutators, pre, sc.tick_start_basis,
+                            sc.rays[c],
+                            per_wheel ? &sc.real_throttle[c] : nullptr);
+      }
     }
   } else if (lanes.leader()) {
     arena_car_pre_ticks_in_order(st, a, sc, plan == CarPhasePlan::Precast);

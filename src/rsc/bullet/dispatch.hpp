@@ -10,12 +10,6 @@
 
 namespace rsc {
 
-static_assert(k_max_static_bodies + k_max_dyn_bodies <= 0x10000);
-
-RS_HDI uint32_t manifold_key(uint32_t body0, uint32_t body1) {
-  return body0 | (body1 << 16);
-}
-
 RS_HD int dispatcher_lookup(const ArenaPhysics &a, uint32_t b0, uint32_t b1) {
   uint32_t forward = manifold_key(b0, b1);
   uint32_t reverse = manifold_key(b1, b0);
