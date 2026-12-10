@@ -113,6 +113,7 @@ pub enum Action {
     CarsCollide,
     CarsOnRoof,
     CarsOnSideWalls,
+    CarsIntoGoalBacks,
     CarOps,
     SnapshotRoundTrip,
     CrossBatchCopy,
@@ -1362,6 +1363,33 @@ fn apply_action(
                         ),
                         rot_mat,
                         vel: rot_mat * Vec3A::new(rng.range(400.0, 1400.0), 0.0, -100.0),
+                        ang_vel: Vec3A::ZERO,
+                    };
+                    let core = CarCore {
+                        phys,
+                        boost: 50.0,
+                        ..CarCore::DEFAULT
+                    };
+                    arena.place_car(c, core);
+                    ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::CarsIntoGoalBacks => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                for c in 0..scenario.cars.len() {
+                    let side = if (c + i) % 2 == 0 { 1.0 } else { -1.0 };
+                    let yaw = side * std::f32::consts::FRAC_PI_2 + rng.range(-0.8, 0.8);
+                    let rot_mat =
+                        Mat3A::from_rotation_z(yaw) * Mat3A::from_rotation_x(rng.range(-0.3, 0.3));
+                    let phys = PhysState {
+                        pos: Vec3A::new(
+                            rng.range(-80.0, 80.0),
+                            side * rng.range(5650.0, 5900.0),
+                            rng.range(20.0, 500.0),
+                        ),
+                        rot_mat,
+                        vel: rot_mat * Vec3A::new(rng.range(300.0, 1800.0), 0.0, 0.0),
                         ang_vel: Vec3A::ZERO,
                     };
                     let core = CarCore {
