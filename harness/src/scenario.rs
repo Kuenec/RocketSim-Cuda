@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use rocketsim::consts::boost_pads::CYL_RAD_SMALL;
-use rocketsim::physics::{BodyId, BodyState, ContactManifold, ContactPoint, StateError};
+use rocketsim::physics::{
+    BodyId, BodyState, BroadphaseBounds, ContactManifold, ContactPoint, StateError,
+};
 use rocketsim::{
     Arena, ArenaConfig, ArenaEvent, ArenaMemWeightMode, ArenaState, BallRotationMode, BallState,
     BoostPadConfig, BoostPadState, CarBodyConfig, CarControls, CarCore, DemoMode, GameMode, Mat3A,
@@ -168,6 +170,7 @@ pub enum Action {
     CarsOnSideWalls,
     CarsIntoGoalBacks,
     CarsAtMaxSpeed,
+    RestoreBroadphaseBounds,
     CarsOverGoalFloorEdge,
     BallOnRoof,
     BallOnFloor,
@@ -632,6 +635,79 @@ fn restore_pair_order_both(
         ));
     }
     Ok(())
+}
+
+fn restore_bounds_both(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    bounds: &[BroadphaseBounds],
+) -> Result<(), String> {
+    let ours_bounds: Vec<ffi::BroadphaseBounds> = bounds
+        .iter()
+        .map(|b| ffi::BroadphaseBounds {
+            body: b.body.index() as u32,
+            min: to_ffi_vec(b.min),
+            max: to_ffi_vec(b.max),
+        })
+        .collect();
+    let expected = arena.restore_broadphase_bounds(bounds);
+    let actual = ours.restore_broadphase_bounds(i, &ours_bounds)?;
+    if expected != actual {
+        return Err(format!(
+            "restore_broadphase_bounds({bounds:?}): expected {expected}, got {actual}"
+        ));
+    }
+    Ok(())
+}
+
+fn restore_padded_bounds(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: u32,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let mut bodies: Vec<BodyId> = (0..arena.num_cars())
+        .filter_map(|c| arena.car_body_id(c))
+        .chain(std::iter::once(arena.ball_body_id()))
+        .collect();
+    bodies.sort_by_key(|b| b.index());
+    let mut bounds = Vec::with_capacity(bodies.len());
+    for body in bodies {
+        let aabb = arena.body_info(body).map_err(|e| e.to_string())?.aabb;
+        let pad = Vec3A::new(
+            rng.range(0.0, 6.0),
+            rng.range(0.0, 6.0),
+            rng.range(0.0, 6.0),
+        );
+        bounds.push(BroadphaseBounds {
+            body,
+            min: aabb.min - pad,
+            max: aabb.max + pad,
+        });
+    }
+    let last = bounds.len() - 1;
+    let mut rejected = vec![bounds[..last].to_vec()];
+    if last > 0 {
+        let mut swapped = bounds.clone();
+        swapped.swap(0, 1);
+        rejected.push(swapped);
+    }
+    let mut non_finite = bounds.clone();
+    non_finite[last].min.y = f32::INFINITY;
+    non_finite[last].max.y = f32::INFINITY;
+    rejected.push(non_finite);
+    let mut inverted = bounds.clone();
+    let first = &mut inverted[0];
+    std::mem::swap(&mut first.min.x, &mut first.max.x);
+    rejected.push(inverted);
+    let mut huge = bounds.clone();
+    huge[last].max.z = huge[last].min.z + 1.0e6;
+    rejected.push(huge);
+    for candidate in &rejected {
+        restore_bounds_both(arena, ours, i, candidate)?;
+    }
+    restore_bounds_both(arena, ours, i, &bounds)
 }
 
 fn restore_pair_orders(
@@ -2590,6 +2666,11 @@ fn apply_action(
                     arena.place_car(c, core);
                     ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
                 }
+            }
+        }
+        Action::RestoreBroadphaseBounds => {
+            for (i, arena) in upstream.iter_mut().enumerate().filter(|(i, _)| i % 2 == 1) {
+                restore_padded_bounds(arena, ours, i as u32, rng)?;
             }
         }
         Action::CarsAtMaxSpeed => {

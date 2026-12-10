@@ -553,6 +553,30 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(goal_backs);
 
+    let mut broadphase_bounds = base(
+        "soccar_2v2_broadphase_bounds".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    broadphase_bounds.arenas = 16;
+    broadphase_bounds.ticks = scale(4000);
+    broadphase_bounds.seed = 563;
+    broadphase_bounds.actions = (0..20)
+        .flat_map(|k| {
+            let start = scale(200) * k + 1;
+            let place = if k % 2 == 0 {
+                Action::CarsIntoGoalBacks
+            } else {
+                Action::KickoffSeeded
+            };
+            [
+                (start, place),
+                (start + scale(20), Action::RestoreBroadphaseBounds),
+            ]
+        })
+        .collect();
+    out.push(broadphase_bounds);
+
     let mut supersonic_jumps = base(
         "soccar_2v2_supersonic_jumps".into(),
         GameMode::Soccar,
