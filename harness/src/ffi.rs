@@ -845,6 +845,34 @@ pub fn car_body_config(body: u8) -> Result<CarBodyConfig, String> {
     Ok(out)
 }
 
+pub struct ArenaLayout {
+    pub mem_weight_mode: u8,
+    pub min_pos: Vec3,
+    pub max_pos: Vec3,
+    pub max_aabb_len: f32,
+    pub custom_pads: Option<Vec<BoostPadConfig>>,
+}
+
+impl Default for ArenaLayout {
+    fn default() -> Self {
+        Self {
+            mem_weight_mode: 1,
+            min_pos: Vec3 {
+                x: -5600.0,
+                y: -6000.0,
+                z: 0.0,
+            },
+            max_pos: Vec3 {
+                x: 5600.0,
+                y: 6000.0,
+                z: 2200.0,
+            },
+            max_aabb_len: 370.0,
+            custom_pads: None,
+        }
+    }
+}
+
 pub struct BatchDesc {
     pub backend: u8,
     pub game_mode: u8,
@@ -855,6 +883,7 @@ pub struct BatchDesc {
     pub rng_seeds: Vec<u64>,
     pub cpu_threads: u32,
     pub hybrid_cpu_arenas: u32,
+    pub layout: ArenaLayout,
 }
 
 pub struct DeviceExport {
@@ -895,30 +924,26 @@ pub struct Batch(*mut RscBatch);
 
 impl Batch {
     pub fn new(meshes: &MeshSet, desc: &BatchDesc) -> Result<Self, String> {
+        let (custom_pads, num_custom_pads) = match &desc.layout.custom_pads {
+            Some(pads) => (pads.as_ptr(), pads.len() as i32),
+            None => (std::ptr::null(), -1),
+        };
         let raw = RscBatchDesc {
             backend: desc.backend,
             game_mode: desc.game_mode,
-            mem_weight_mode: 1,
+            mem_weight_mode: desc.layout.mem_weight_mode,
             no_ball_rot: desc.no_ball_rot,
             ball_rotation: desc.ball_rotation,
-            min_pos: Vec3 {
-                x: -5600.0,
-                y: -6000.0,
-                z: 0.0,
-            },
-            max_pos: Vec3 {
-                x: 5600.0,
-                y: 6000.0,
-                z: 2200.0,
-            },
-            max_aabb_len: 370.0,
+            min_pos: desc.layout.min_pos,
+            max_pos: desc.layout.max_pos,
+            max_aabb_len: desc.layout.max_aabb_len,
             mutators: desc.mutators,
             cars: desc.cars.as_ptr(),
             num_cars: desc.cars.len() as u32,
             rng_seeds: desc.rng_seeds.as_ptr(),
             num_arenas: desc.rng_seeds.len() as u32,
-            custom_pads: std::ptr::null(),
-            num_custom_pads: -1,
+            custom_pads,
+            num_custom_pads,
             cpu_threads: desc.cpu_threads,
             hybrid_cpu_arenas: desc.hybrid_cpu_arenas,
         };

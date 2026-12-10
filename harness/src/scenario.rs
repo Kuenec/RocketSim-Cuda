@@ -3,9 +3,9 @@ use std::sync::Arc;
 use rocketsim::consts::boost_pads::CYL_RAD_SMALL;
 use rocketsim::physics::{BodyState, ContactManifold, ContactPoint, StateError};
 use rocketsim::{
-    Arena, ArenaConfig, ArenaEvent, ArenaState, BallRotationMode, BallState, BoostPadState,
-    CarBodyConfig, CarControls, CarCore, DemoMode, GameMode, Mat3A, MutatorConfig, PhysState, Team,
-    TileDamageState, TileStates, Vec3A,
+    Arena, ArenaConfig, ArenaEvent, ArenaMemWeightMode, ArenaState, BallRotationMode, BallState,
+    BoostPadConfig, BoostPadState, CarBodyConfig, CarControls, CarCore, DemoMode, GameMode, Mat3A,
+    MutatorConfig, PhysState, Team, TileDamageState, TileStates, Vec3A,
 };
 use serde::Serialize;
 
@@ -133,6 +133,7 @@ pub enum Action {
     CarsOverGoalFloorEdge,
     BallOnRoof,
     HeatseekerCarOnBall,
+    ConfigErrors,
     ExtraHitSeeds,
     WheelSeeds,
     FlipClockImports,
@@ -900,7 +901,107 @@ fn batch_desc(
             Backend::Hybrid => seeds.len().div_ceil(2) as u32,
             Backend::Cpu | Backend::Cuda => 0,
         },
+        layout: ffi::ArenaLayout::default(),
     })
+}
+
+fn config_cases() -> Vec<(&'static str, ArenaConfig)> {
+    let soccar = |edit: fn(&mut ArenaConfig)| {
+        let mut config = ArenaConfig::new(GameMode::Soccar);
+        edit(&mut config);
+        config
+    };
+    fn heavy(config: &mut ArenaConfig, max_aabb_len: f32) {
+        config.mem_weight_mode = ArenaMemWeightMode::Heavy;
+        config.max_aabb_len = max_aabb_len;
+    }
+    fn pad(pos: Vec3A) -> Option<Vec<BoostPadConfig>> {
+        Some(vec![BoostPadConfig { pos, is_big: true }])
+    }
+    let mut void = ArenaConfig::new(GameMode::TheVoid);
+    void.custom_boost_pads = Some(Vec::new());
+    vec![
+        ("default", soccar(|_| {})),
+        ("nan_min_pos", soccar(|c| c.min_pos.x = f32::NAN)),
+        ("infinite_max_pos", soccar(|c| c.max_pos.z = f32::INFINITY)),
+        ("flat_bounds", soccar(|c| c.max_pos.y = c.min_pos.y)),
+        ("zero_cell_size", soccar(|c| heavy(c, 0.0))),
+        ("cells_below_limit", soccar(|c| heavy(c, 70.0))),
+        ("cells_above_limit", soccar(|c| heavy(c, 60.0))),
+        (
+            "light_layout",
+            soccar(|c| c.mem_weight_mode = ArenaMemWeightMode::Light),
+        ),
+        ("nan_gravity", soccar(|c| c.mutators.gravity.x = f32::NAN)),
+        ("zero_car_mass", soccar(|c| c.mutators.car_mass = 0.0)),
+        (
+            "infinite_car_mass",
+            soccar(|c| c.mutators.car_mass = f32::INFINITY),
+        ),
+        (
+            "negative_ball_mass",
+            soccar(|c| c.mutators.ball_mass = -30.0),
+        ),
+        (
+            "nan_ball_radius",
+            soccar(|c| c.mutators.ball_radius = f32::NAN),
+        ),
+        ("zero_ball_radius", soccar(|c| c.mutators.ball_radius = 0.0)),
+        (
+            "empty_custom_pads",
+            soccar(|c| c.custom_boost_pads = Some(Vec::new())),
+        ),
+        (
+            "nan_custom_pad",
+            soccar(|c| c.custom_boost_pads = pad(Vec3A::new(0.0, f32::NAN, 70.0))),
+        ),
+        (
+            "one_custom_pad",
+            soccar(|c| c.custom_boost_pads = pad(Vec3A::new(0.0, 1000.0, 70.0))),
+        ),
+        ("void_empty_custom_pads", void),
+    ]
+}
+
+fn check_config_errors(meshes: &ffi::MeshSet, backend: &Backend) -> Result<(), String> {
+    for (name, config) in config_cases() {
+        let desc = ffi::BatchDesc {
+            backend: backend.code(),
+            game_mode: mode_code(config.game_mode),
+            no_ball_rot: false,
+            ball_rotation: 0,
+            mutators: to_ffi_mutators(&config.mutators),
+            cars: Vec::new(),
+            rng_seeds: vec![1],
+            cpu_threads: 0,
+            hybrid_cpu_arenas: match backend {
+                Backend::Hybrid => 1,
+                Backend::Cpu | Backend::Cuda => 0,
+            },
+            layout: ffi::ArenaLayout {
+                mem_weight_mode: config.mem_weight_mode as u8,
+                min_pos: to_ffi_vec(config.min_pos),
+                max_pos: to_ffi_vec(config.max_pos),
+                max_aabb_len: config.max_aabb_len,
+                custom_pads: config.custom_boost_pads.as_ref().map(|pads| {
+                    pads.iter()
+                        .map(|pad| ffi::BoostPadConfig {
+                            pos: to_ffi_vec(pad.pos),
+                            is_big: pad.is_big,
+                        })
+                        .collect()
+                }),
+            },
+        };
+        let upstream = Arena::try_new_with_config(config).map(|_| ());
+        let ours = ffi::Batch::new(meshes, &desc).map(|_| ());
+        if upstream.is_ok() != ours.is_ok() {
+            return Err(format!(
+                "config case {name}: upstream {upstream:?}, ours {ours:?}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub fn run(
@@ -1673,6 +1774,7 @@ fn apply_action(
                 ours.wake_ball(i as u32)?;
             }
         }
+        Action::ConfigErrors => check_config_errors(ctx.meshes, ctx.backend)?,
         Action::HeatseekerCarOnBall => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 let side: i8 = if rng.below(2) == 0 { 1 } else { -1 };

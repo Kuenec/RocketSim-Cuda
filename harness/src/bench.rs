@@ -167,6 +167,7 @@ pub fn run(
                     rng_seeds: (0..arenas as u64).map(arena_seed).collect(),
                     cpu_threads,
                     hybrid_cpu_arenas,
+                    layout: ffi::ArenaLayout::default(),
                 },
             )?;
             for a in 0..arenas as u32 {

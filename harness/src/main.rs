@@ -500,6 +500,11 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(wheel_seeds);
 
+    let mut config_errors = base("soccar_config_errors".into(), GameMode::Soccar, Vec::new());
+    config_errors.ticks = 2;
+    config_errors.actions = vec![(1, Action::ConfigErrors)];
+    out.push(config_errors);
+
     let mut heatseeker_car_on_ball = base(
         "heatseeker_car_on_ball".into(),
         GameMode::Heatseeker,
