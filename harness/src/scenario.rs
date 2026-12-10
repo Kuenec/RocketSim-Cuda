@@ -76,6 +76,7 @@ impl SplitMix {
 #[derive(Clone)]
 pub enum ControlSource {
     Idle,
+    BoostHeld,
     Random,
     Overdriven,
     Recording(Arc<Vec<Vec<CarControls>>>),
@@ -95,6 +96,13 @@ pub enum MutatorChange {
 pub enum CarStatePath {
     Core,
     Full,
+}
+
+#[derive(Clone, Copy)]
+pub enum PadDueStep {
+    PlaceOwner,
+    ClearCooldown,
+    LiftOwner,
 }
 
 #[derive(Clone, Copy)]
@@ -131,6 +139,7 @@ pub enum Action {
     ReseedCars,
     PadApproach,
     PadKick,
+    PadDue(PadDueStep),
     CarsOnSideWalls,
     CarsIntoGoalBacks,
     CarsOverGoalFloorEdge,
@@ -561,6 +570,94 @@ fn restore_extra_hit_orders(
         restore_extra_hit_order_both(arena, ours, i, &bad_order)?;
     }
     restore_extra_hit_order_both(arena, ours, i, &order)
+}
+
+fn set_pad_state_both(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: usize,
+    pad: usize,
+    cooldown: f32,
+    touching: &[usize],
+) -> Result<(), String> {
+    arena.set_boost_pad_state(
+        pad,
+        BoostPadState {
+            touching_car_idxs: touching.to_vec(),
+            cooldown,
+        },
+    );
+    let ours_touching: Vec<u32> = touching.iter().map(|&car| car as u32).collect();
+    ours.set_pad_state(i as u32, pad as u32, cooldown, &ours_touching)
+}
+
+fn place_car_at_rest(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: usize,
+    car: usize,
+    pos: Vec3A,
+    rot_mat: Mat3A,
+) -> Result<(), String> {
+    let phys = PhysState {
+        pos,
+        rot_mat,
+        vel: Vec3A::ZERO,
+        ang_vel: Vec3A::ZERO,
+    };
+    let core = CarCore::grounded(phys, 0.0);
+    arena.place_car(car, core);
+    ours.set_car_state(i as u32, car as u32, &ffi_core(&core))
+}
+
+fn pad_due_step(
+    arena: &mut Arena,
+    ours: &mut ffi::Batch,
+    i: usize,
+    step: PadDueStep,
+    rng: &mut SplitMix,
+) -> Result<(), String> {
+    let cooldown = 16.0 / 120.0;
+    match step {
+        PadDueStep::PlaceOwner => {
+            let shared = i % 4 == 3;
+            let pads: Vec<usize> = (0..arena.num_boost_pads())
+                .filter(|&p| !shared || arena.get_boost_pad_config(p).is_big)
+                .collect();
+            let pad = pads[rng.below(pads.len() as u64) as usize];
+            let center = arena.get_boost_pad_config(pad).pos;
+            let rot_mat =
+                Mat3A::from_rotation_z(rng.range(-std::f32::consts::PI, std::f32::consts::PI));
+            if shared {
+                let side = rot_mat.y_axis * 55.0;
+                let ground = Vec3A::new(center.x, center.y, 17.0);
+                place_car_at_rest(arena, ours, i, 0, ground - side, rot_mat)?;
+                place_car_at_rest(arena, ours, i, 1, ground + side, rot_mat)?;
+                return set_pad_state_both(arena, ours, i, pad, cooldown, &[1, 0]);
+            }
+            let angle = rng.range(-std::f32::consts::PI, std::f32::consts::PI);
+            let offset = rng.range(0.0, 0.5 * CYL_RAD_SMALL);
+            let pos = Vec3A::new(
+                center.x + angle.cos() * offset,
+                center.y + angle.sin() * offset,
+                17.0,
+            );
+            place_car_at_rest(arena, ours, i, 0, pos, rot_mat)?;
+            set_pad_state_both(arena, ours, i, pad, cooldown, &[0])
+        }
+        PadDueStep::ClearCooldown if i % 4 == 2 => {
+            let pad = (0..arena.num_boost_pads())
+                .find(|&p| arena.get_boost_pad_state(p).touching_car_idxs.contains(&0))
+                .ok_or_else(|| format!("arena {i}: car 0 holds no pad"))?;
+            set_pad_state_both(arena, ours, i, pad, 0.0, &[0])
+        }
+        PadDueStep::LiftOwner if i % 4 == 1 => {
+            let phys = arena.get_car_state(0).phys;
+            let lifted = phys.pos + Vec3A::new(0.0, 0.0, 400.0);
+            place_car_at_rest(arena, ours, i, 0, lifted, phys.rot_mat)
+        }
+        PadDueStep::ClearCooldown | PadDueStep::LiftOwner => Ok(()),
+    }
 }
 
 fn physics_edit(
@@ -1299,6 +1396,7 @@ pub fn run(
             for c in 0..num_cars {
                 let controls = match &scenario.controls {
                     ControlSource::Idle => CarControls::DEFAULT,
+                    ControlSource::BoostHeld => CarControls::DEFAULT.with_boost(true),
                     ControlSource::Random | ControlSource::Overdriven => {
                         let limit = match scenario.controls {
                             ControlSource::Overdriven => 3.0,
@@ -1869,6 +1967,11 @@ fn apply_action(
                 our.phys.vel = to_ffi_vec(vel);
                 arena.seed_car_state(1, up);
                 ours.set_car_state_full(i as u32, 1, &our)?;
+            }
+        }
+        Action::PadDue(step) => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                pad_due_step(arena, ours, i, step, rng)?;
             }
         }
         Action::CarOnCarInertiaImport => {

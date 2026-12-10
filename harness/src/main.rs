@@ -12,7 +12,7 @@ use std::time::Instant;
 use rocketsim::{BallRotationMode, CarControls, DemoMode, GameMode, Team};
 use rocketsim_test::rlpr::Recording;
 
-use scenario::{Action, Backend, CarStatePath, ControlSource, MutatorChange, Scenario};
+use scenario::{Action, Backend, CarStatePath, ControlSource, MutatorChange, PadDueStep, Scenario};
 
 enum Command {
     Gate,
@@ -268,6 +268,28 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
     pad_sweeps.seed = 11;
     pad_sweeps.actions = vec![(5, Action::PadApproach), (9, Action::PadKick)];
     out.push(pad_sweeps);
+
+    let mut pad_due = base(
+        "soccar_1v1_pad_due_awards".into(),
+        GameMode::Soccar,
+        team_layout(1, 1, 0),
+    );
+    pad_due.arenas = 16;
+    pad_due.ticks = 400;
+    pad_due.controls = ControlSource::BoostHeld;
+    pad_due.compare_every = 1;
+    pad_due.seed = 553;
+    pad_due.actions = [5, 205]
+        .into_iter()
+        .flat_map(|start| {
+            [
+                (start, Action::PadDue(PadDueStep::PlaceOwner)),
+                (start + 5, Action::PadDue(PadDueStep::ClearCooldown)),
+                (start + 17, Action::PadDue(PadDueStep::LiftOwner)),
+            ]
+        })
+        .collect();
+    out.push(pad_due);
 
     let mut extra_hit_seeds = base(
         "soccar_1v1_extra_hit_seeds".into(),
