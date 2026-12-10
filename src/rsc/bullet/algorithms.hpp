@@ -100,11 +100,10 @@ RS_HD bool convex_plane_after_gate(const World &w, const BodyWrapper &convex,
     world_pt = (in_plane - distance * plane_normal) + plane_trans.translation;
     normal = plane_normal;
   }
-  PersistentManifold m = PersistentManifold::make(*convex.obj, plane_obj);
-  m.add_contact_point(*convex.obj, plane_obj, normal, world_pt, distance, -1,
-                      callback);
-  m.refresh_contact_points(*convex.obj, plane_obj);
-  out = m;
+  out = PersistentManifold::make(*convex.obj, plane_obj);
+  out.add_contact_point(*convex.obj, plane_obj, normal, world_pt, distance, -1,
+                        callback);
+  out.refresh_contact_points(*convex.obj, plane_obj);
   return true;
 }
 
