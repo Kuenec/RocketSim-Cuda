@@ -1325,6 +1325,8 @@ RS_HD bool calc_pen_depth(const ConvexShape &shape_a,
   return gjk_distance(shape_a, trans_a, shape_b, trans_b, guess, out);
 }
 
+enum class PenetrationSolve : uint8_t { Inline, Deferred };
+
 struct GjkPairDetector {
   static constexpr int k_max_iterations = 1000;
   static constexpr float k_rel_error2 = 1.0e-6f;
@@ -1343,8 +1345,8 @@ struct GjkPairDetector {
     simplex_solver.init();
   }
 
-  template <typename Output>
-  RS_HD void
+  template <PenetrationSolve Solve = PenetrationSolve::Inline, typename Output>
+  RS_HD bool
   get_closest_points(const Affine3A &transform_a, const Affine3A &transform_b,
                      float maximum_distance_squared, const ConvexShape &shape_a,
                      const ConvexShape &shape_b, Epa2 &epa, Output &output) {
@@ -1432,8 +1434,14 @@ struct GjkPairDetector {
     }
     bool catch_degenerate =
         degenerate_simplex != 0 && (distance + margin) <= 0.01f;
+    bool penetration_solve = !is_valid || catch_degenerate;
+    if constexpr (Solve == PenetrationSolve::Deferred) {
+      if (penetration_solve) {
+        return false;
+      }
+    }
     GjkEpa2Result pen;
-    if ((!is_valid || catch_degenerate) &&
+    if (penetration_solve &&
         calc_pen_depth(shape_a, shape_b, local_a, local_b, epa, pen)) {
       Vec3A tmp_a = pen.witnesses[0];
       Vec3A tmp_b = pen.witnesses[1];
@@ -1475,6 +1483,7 @@ struct GjkPairDetector {
       output.add_contact_point(normal_in_b, point_on_b + position_offset,
                                distance);
     }
+    return true;
   }
 };
 

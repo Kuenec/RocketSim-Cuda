@@ -121,7 +121,6 @@ enum class CarPhasePlan : uint8_t { Sequential, Precast, Parallel };
 
 struct StepScratch;
 
-inline constexpr uint32_t k_team_sat_slots = 16;
 inline constexpr uint32_t k_collect_frontier = 128;
 inline constexpr uint32_t k_parallel_collect_lanes = 4;
 inline constexpr uint32_t k_collect_memo_slots = 4;
@@ -139,19 +138,6 @@ struct CollectMemo {
 struct CollectMemoOwner {
   uint32_t next;
   CollectMemo slots[k_collect_memo_slots];
-};
-
-struct TeamSatSlot {
-  uint32_t group;
-  uint32_t item;
-  Vec3A half;
-  Vec3A q[3];
-  SatSweepState state;
-};
-
-struct TeamSatScratch {
-  TeamSatSlot slots[k_team_sat_slots];
-  sat::CandidatePair pairs[k_team_sat_slots][sat::k_sat_candidates];
 };
 
 struct SingleLane {
@@ -174,7 +160,6 @@ struct LaneGroup {
   uint32_t team_lane;
   uint32_t team_size;
   StepScratch *team_scratch;
-  TeamSatScratch *team_sat;
 
   RS_HDI bool leader() const { return lane == 0; }
   RS_HDI uint32_t team_ballot(bool pred) const {
@@ -1356,54 +1341,13 @@ RS_HD void arena_test_team_triangles(const LaneGroup &lanes) {
     prefix[g + 1] = prefix[g] + lanes.team_scratch[g].gate_items.count;
   }
   uint32_t total = prefix[groups];
-  TeamSatScratch &ts = *lanes.team_sat;
-  uint32_t claimed = 0;
   uint32_t group = 0;
-  for (uint32_t base = 0; base < total; base += lanes.team_size) {
-    uint32_t k = base + lanes.team_lane;
-    bool needs_pairs = false;
-    uint32_t item = 0;
-    Vec3A q[3];
-    SatSweepState state;
-    if (k < total) {
-      while (k >= prefix[group + 1]) {
-        ++group;
-      }
-      item = k - prefix[group];
-      StepScratch &gs = lanes.team_scratch[group];
-      needs_pairs =
-          gate_test_item_begin(gs.gate_jobs, gs.gate_items, item, q, state);
+  for (uint32_t k = lanes.team_lane; k < total; k += lanes.team_size) {
+    while (k >= prefix[group + 1]) {
+      ++group;
     }
-    uint32_t ballot = lanes.team_ballot(needs_pairs);
-    if (needs_pairs) {
-      uint32_t slot = claimed + lanes.team_rank(ballot);
-      StepScratch &gs = lanes.team_scratch[group];
-      if (slot < k_team_sat_slots) {
-        Vec3A half = gs.gate_jobs[gs.gate_items.job[item]].params.half;
-        ts.slots[slot] = {group, item, half, {q[0], q[1], q[2]}, state};
-      } else {
-        gate_test_item_serial_finish(gs.gate_jobs, gs.gate_items, item, q,
-                                     state);
-      }
-    }
-    claimed += popcount32(ballot);
-  }
-  uint32_t used = claimed < k_team_sat_slots ? claimed : k_team_sat_slots;
-  lanes.barrier();
-  for (uint32_t u = lanes.team_lane; u < used * sat::k_sat_candidates;
-       u += lanes.team_size) {
-    const TeamSatSlot &s = ts.slots[u / sat::k_sat_candidates];
-    int p = static_cast<int>(u % sat::k_sat_candidates);
-    Staging<sat::CandidatePair> pair(ts.pairs[u / sat::k_sat_candidates][p]);
-    sat::sat_candidate_pair(pair.value(), s.half, s.q, s.state.edges, p);
-    pair.commit();
-  }
-  lanes.barrier();
-  for (uint32_t e = lanes.team_lane; e < used; e += lanes.team_size) {
-    const TeamSatSlot &s = ts.slots[e];
-    StepScratch &gs = lanes.team_scratch[s.group];
-    gate_test_item_finish(gs.gate_jobs, gs.gate_items, s.item, s.q, s.state,
-                          ts.pairs[e]);
+    StepScratch &gs = lanes.team_scratch[group];
+    gate_test_item(gs.gate_jobs, gs.gate_items, k - prefix[group], gs.epa);
   }
 }
 
@@ -1470,6 +1414,9 @@ RS_HD void arena_step_tick(const ArenaStatic &st, Arena &a, StepScratch &sc,
       lanes.barrier();
       arena_test_team_triangles(lanes);
       lanes.barrier();
+      if (lanes.leader()) {
+        gate_finish_deferred_items(sc.gate_jobs, sc.gate_items, sc.epa);
+      }
       dispatch_compute_jobs(w, tracker, sc.num_gate_jobs, lanes.lane,
                             lanes.size);
       lanes.barrier();

@@ -2,7 +2,6 @@
 
 #include <cstdint>
 
-#include "rsc/bullet/box_triangle_sat.hpp"
 #include "rsc/bullet/gjk.hpp"
 #include "rsc/bullet/manifold.hpp"
 #include "rsc/bullet/world_types.hpp"

@@ -8,10 +8,9 @@ namespace rsc {
 
 __device__ __forceinline__ void
 step_arena_block(const ArenaStatic *__restrict__ st, Arena *arenas,
-                 StepScratch *scratch, TeamSatScratch *team_sat,
-                 uint32_t num_arenas, uint32_t lanes_per_arena, uint32_t ticks,
-                 bool reset_counters, uint32_t block, uint32_t slot,
-                 uint32_t block_mask) {
+                 StepScratch *scratch, uint32_t num_arenas,
+                 uint32_t lanes_per_arena, uint32_t ticks, bool reset_counters,
+                 uint32_t block, uint32_t slot, uint32_t block_mask) {
   uint32_t thread = block * blockDim.x + threadIdx.x;
   uint32_t i = thread / lanes_per_arena;
   uint32_t live = __ballot_sync(block_mask, i < num_arenas);
@@ -25,8 +24,7 @@ step_arena_block(const ArenaStatic *__restrict__ st, Arena *arenas,
                   live,
                   team_lane,
                   static_cast<uint32_t>(__popc(live)),
-                  scratch + (slot_thread - team_lane) / lanes_per_arena,
-                  team_sat + slot};
+                  scratch + (slot_thread - team_lane) / lanes_per_arena};
   Arena &a = arenas[i];
   if (reset_counters && lanes.leader()) {
     a.counters = ArenaEventCounters{};
@@ -38,8 +36,8 @@ step_arena_block(const ArenaStatic *__restrict__ st, Arena *arenas,
 
 __global__ void persistent_step_kernel(
     const ArenaStatic *__restrict__ st, Arena *arenas, StepScratch *scratch,
-    TeamSatScratch *team_sat, uint32_t num_arenas, uint32_t lanes_per_arena,
-    uint32_t ticks, bool reset_counters, uint32_t blocks,
-    const uint32_t *block_order, uint32_t *block_cycles, uint32_t *next_block);
+    uint32_t num_arenas, uint32_t lanes_per_arena, uint32_t ticks,
+    bool reset_counters, uint32_t blocks, const uint32_t *block_order,
+    uint32_t *block_cycles, uint32_t *next_block);
 
 }

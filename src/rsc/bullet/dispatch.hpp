@@ -267,8 +267,9 @@ struct GateJob {
   uint32_t num_items;
   const TriangleShape *tris;
   const BvhView *bvh;
-  Affine3A mesh_to_box;
+  const RigidBody *mesh_obj;
   GateMeshParams params;
+  GateTriangleRejects rejects;
   PersistentManifold fresh;
 };
 
@@ -276,8 +277,8 @@ struct GateItems {
   uint32_t count;
   uint8_t job[k_max_gate_triangles];
   uint32_t tri_idx[k_max_gate_triangles];
-  bool hit[k_max_gate_triangles];
-  BoxTriangleSatContact contact[k_max_gate_triangles];
+  TriangleTest test[k_max_gate_triangles];
+  BoxTriangleContact contact[k_max_gate_triangles];
 };
 
 struct GateLeafSink {
@@ -392,8 +393,25 @@ RS_HD void mesh_convex_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
 }
 
 template <typename Callback>
+RS_HD bool
+box_mesh_listed_into(const RigidBody &compound_obj, const RigidBody &other,
+                     const GateJob &job, const GateItems &items,
+                     PersistentManifold &manifold, Callback &callback) {
+  manifold.refresh_contact_points(compound_obj, other);
+  GateManifoldBuilder<Callback> builder(&manifold, &compound_obj, &other,
+                                        job.tris, &callback);
+  for (uint32_t k = job.first_item; k < job.first_item + job.num_items; ++k) {
+    if (items.test[k] == TriangleTest::Hit) {
+      builder.add(items.tri_idx[k], items.contact[k]);
+    }
+  }
+  return builder.finish();
+}
+
+template <typename Callback>
 RS_HD void box_mesh_pair(World &w, const PairSetup &setup, uint32_t rb0_idx,
-                         uint32_t rb1_idx, int cached_idx, Callback &callback) {
+                         uint32_t rb1_idx, int cached_idx,
+                         const GateJob *listed, Callback &callback) {
   const RigidBody &compound_obj =
       w.body(setup.compound_side == 0 ? rb0_idx : rb1_idx);
   const RigidBody &other = w.body(setup.compound_side == 0 ? rb1_idx : rb0_idx);
@@ -405,8 +423,12 @@ RS_HD void box_mesh_pair(World &w, const PairSetup &setup, uint32_t rb0_idx,
     }
   }
   PersistentManifold &m = w.a->manifolds[idx];
-  if (!box_mesh_into(w, compound_obj, compound_obj.shape.compound,
-                     setup.child_world, other, m, callback)) {
+  bool added = listed
+                   ? box_mesh_listed_into(compound_obj, other, *listed,
+                                          callback.gate_items(), m, callback)
+                   : box_mesh_into(w, compound_obj, compound_obj.shape.compound,
+                                   setup.child_world, other, m, callback);
+  if (!added) {
     for (int i = 0; i < m.num_points; ++i) {
       callback.contact_processed(m.points[i], compound_obj, other);
     }
@@ -507,9 +529,24 @@ RS_HD void gate_job_setup(const World &w, uint32_t pair_idx,
   const RigidBody &rb1 = w.body(proxy1.client_obj_idx);
   job.compound_side = setup.compound_side;
   job.params.box_trans = setup.child_world;
+  const RigidBody &compound_obj = setup.compound_side == 0 ? rb0 : rb1;
   const RigidBody &other = setup.compound_side == 0 ? rb1 : rb0;
   job.target = other.shape.kind == ShapeKind::StaticPlane ? GateTarget::Plane
                                                           : GateTarget::Leader;
+  if (other.shape.kind == ShapeKind::TriangleMesh) {
+    job.target = GateTarget::Mesh;
+    Affine3A box_in_mesh = box_in_mesh_space(setup.child_world, other);
+    const MeshView &mesh = w.mesh(other.shape.mesh);
+    job.params = gate_mesh_params(compound_obj, compound_obj.shape.compound,
+                                  setup.child_world, box_in_mesh, other);
+    job.rejects =
+        gate_triangle_rejects(job.params, box_in_mesh, compound_obj, mesh);
+    job.mesh_obj = &other;
+    job.tris = mesh.tris;
+    job.bvh = &mesh.bvh;
+    job.memo_owner = compound_obj.world_array_idx - w.num_static();
+    job.memo_mesh = other.shape.mesh.mesh_idx;
+  }
 }
 
 RS_HD void gate_collect_job_serial(GateJob &job, uint32_t job_idx,
@@ -522,52 +559,31 @@ RS_HD void gate_collect_job_serial(GateJob &job, uint32_t job_idx,
   items.count = sink.count;
 }
 
-RS_HD bool gate_test_item_begin(const GateJob *jobs, GateItems &items,
-                                uint32_t k, Vec3A *q, SatSweepState &state) {
+RS_HD void gate_test_item(const GateJob *jobs, GateItems &items, uint32_t k,
+                          Epa2 &epa) {
   const GateJob &job = jobs[items.job[k]];
-  const TriangleShape &tri = job.tris[items.tri_idx[k]];
-  items.hit[k] = false;
-  if (!gate_triangle_overlaps(job.params, tri)) {
-    return false;
+  uint32_t tri_idx = items.tri_idx[k];
+  const TriangleShape &tri = job.tris[tri_idx];
+  if (!gate_triangle_overlaps(job.params, tri) ||
+      gate_triangle_rejected(job.params, job.rejects, tri, tri_idx)) {
+    items.test[k] = TriangleTest::Miss;
+    return;
   }
-  GateTriangle t = gate_triangle_in_box(job.mesh_to_box, tri, items.tri_idx[k]);
-  const GateMeshParams &p = job.params;
-  SatStage stage =
-      box_triangle_sat_stage(p.box_trans, p.half, p.margin, t.q,
-                             p.maximum_distance, &state, t.contact);
-  if (stage == SatStage::NeedsPairs) {
-    q[0] = t.q[0];
-    q[1] = t.q[1];
-    q[2] = t.q[2];
-    return true;
-  }
-  if (stage == SatStage::Hit) {
-    items.hit[k] = true;
-    items.contact[k] = t.contact;
-  }
-  return false;
+  items.test[k] = gate_triangle_gjk<PenetrationSolve::Deferred>(
+      job.params, job.mesh_obj->world_trans, tri, epa, items.contact[k]);
 }
 
-RS_HD void gate_test_item_finish(const GateJob *jobs, GateItems &items,
-                                 uint32_t k, const Vec3A *q,
-                                 const SatSweepState &state,
-                                 const sat::CandidatePair *pairs) {
-  const GateMeshParams &p = jobs[items.job[k]].params;
-  BoxTriangleSatContact contact;
-  if (box_triangle_sat_finish(p.box_trans, p.half, p.margin, q,
-                              p.maximum_distance, state, pairs, contact)) {
-    items.hit[k] = true;
-    items.contact[k] = contact;
+RS_HD void gate_finish_deferred_items(const GateJob *jobs, GateItems &items,
+                                      Epa2 &epa) {
+  for (uint32_t k = 0; k < items.count; ++k) {
+    if (items.test[k] != TriangleTest::NeedsEpa) {
+      continue;
+    }
+    const GateJob &job = jobs[items.job[k]];
+    items.test[k] = gate_triangle_gjk<PenetrationSolve::Inline>(
+        job.params, job.mesh_obj->world_trans, job.tris[items.tri_idx[k]], epa,
+        items.contact[k]);
   }
-}
-
-RS_HDN void gate_test_item_serial_finish(const GateJob *jobs, GateItems &items,
-                                         uint32_t k, const Vec3A *q,
-                                         const SatSweepState &state) {
-  sat::CandidatePair pairs[sat::k_sat_candidates];
-  sat::enum_aabb_triangle_pairs(jobs[items.job[k]].params.half, q, state.edges,
-                                pairs);
-  gate_test_item_finish(jobs, items, k, q, state, pairs);
 }
 
 template <typename Callback>
@@ -575,10 +591,9 @@ RS_HD void dispatch_compute_jobs(const World &w, Callback &callback,
                                  uint32_t num_jobs, uint32_t first,
                                  uint32_t stride) {
   GateJob *jobs = callback.gate_jobs();
-  const GateItems &items = callback.gate_items();
   for (uint32_t j = first; j < num_jobs; j += stride) {
     GateJob &job = jobs[j];
-    if (job.target == GateTarget::Leader) {
+    if (job.target != GateTarget::Plane) {
       job.computed = false;
       continue;
     }
@@ -586,30 +601,10 @@ RS_HD void dispatch_compute_jobs(const World &w, Callback &callback,
     const BroadphaseProxy &proxy0 = w.proxy(pair.proxy0);
     const BroadphaseProxy &proxy1 = w.proxy(pair.proxy1);
     Callback job_callback = callback.job_tracker(j);
-    if (job.target == GateTarget::Mesh && job.items_complete) {
-      const RigidBody &rb0 = w.body(proxy0.client_obj_idx);
-      const RigidBody &rb1 = w.body(proxy1.client_obj_idx);
-      const RigidBody &compound_obj = job.compound_side == 0 ? rb0 : rb1;
-      const RigidBody &other = job.compound_side == 0 ? rb1 : rb0;
-      job.fresh.reset(compound_obj, other);
-      GateManifoldBuilder<Callback> builder(&job.fresh, &compound_obj, &other,
-                                            job.tris, &job_callback);
-      for (uint32_t k = job.first_item; k < job.first_item + job.num_items;
-           ++k) {
-        GateTriangle t;
-        t.tri_idx = items.tri_idx[k];
-        t.hit = items.hit[k];
-        t.contact = items.contact[k];
-        builder.add(t);
-      }
-      builder.finish();
-      job.has_fresh = job.fresh.num_points != 0;
-    } else {
-      job.has_fresh = gate_narrowphase(
-          w, proxy0, proxy1,
-          {PairPlan::Gate, job.compound_side, job.params.box_trans},
-          job_callback, job.fresh);
-    }
+    job.has_fresh = gate_narrowphase(
+        w, proxy0, proxy1,
+        {PairPlan::Gate, job.compound_side, job.params.box_trans}, job_callback,
+        job.fresh);
     job.computed = !callback.job_overflowed(j);
   }
 }
@@ -646,6 +641,7 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
     mesh_convex_pair(w, rb0_idx, rb1_idx, callback);
     break;
   case PairPlan::Gate: {
+    const GateJob *listed = nullptr;
     if (next_job < num_jobs && jobs[next_job].pair == i) {
       uint32_t j = next_job++;
       if (jobs[j].computed) {
@@ -653,6 +649,9 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
         finish_pair(w, rb0_idx, rb1_idx,
                     jobs[j].has_fresh ? &jobs[j].fresh : nullptr, callback);
         break;
+      }
+      if (jobs[j].target == GateTarget::Mesh && jobs[j].items_complete) {
+        listed = &jobs[j];
       }
     }
     if (source == PlanSource::Precomputed) {
@@ -664,7 +663,7 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
       int cached_idx = dispatcher_lookup(*w.a, rb0_idx, rb1_idx);
       if (cached_idx < 0 ||
           w.a->manifolds[cached_idx].body0_idx == compound_idx) {
-        box_mesh_pair(w, setup, rb0_idx, rb1_idx, cached_idx, callback);
+        box_mesh_pair(w, setup, rb0_idx, rb1_idx, cached_idx, listed, callback);
         break;
       }
     }

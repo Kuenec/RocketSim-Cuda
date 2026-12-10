@@ -273,13 +273,11 @@ __global__ void order_blocks_kernel(const uint32_t *block_cycles,
 
 __global__ void resident_step_kernel(const ArenaStatic *__restrict__ st,
                                      Arena *arenas, StepScratch *scratch,
-                                     TeamSatScratch *team_sat,
                                      uint32_t num_arenas,
                                      uint32_t lanes_per_arena, uint32_t ticks,
                                      bool reset_counters) {
-  step_arena_block(st, arenas, scratch, team_sat, num_arenas, lanes_per_arena,
-                   ticks, reset_counters, blockIdx.x, blockIdx.x,
-                   __activemask());
+  step_arena_block(st, arenas, scratch, num_arenas, lanes_per_arena, ticks,
+                   reset_counters, blockIdx.x, blockIdx.x, __activemask());
 }
 
 static_assert(sizeof(Arena) % sizeof(uint64_t) == 0);
@@ -413,7 +411,6 @@ struct CudaBatch::Impl {
 
   DeviceArray<StepScratch> scratch;
   size_t scratch_capacity = 0;
-  DeviceArray<TeamSatScratch> team_sat;
   DeviceArray<uint32_t> next_block;
   DeviceArray<rocketsim_cuda::CarControls> controls;
   size_t controls_capacity = 0;
@@ -457,7 +454,6 @@ struct CudaBatch::Impl {
   uint32_t wheel_lanes = 1;
   uint32_t resident_threads = 0;
   uint32_t sm_count = 0;
-  size_t team_sat_capacity = 0;
   DeviceArray<uint32_t> block_order;
   DeviceArray<uint32_t> block_cycles;
   size_t block_capacity = 0;
@@ -494,10 +490,6 @@ struct CudaBatch::Impl {
           "cudaOccupancyMaxActiveBlocksPerMultiprocessor");
     slot_blocks =
         std::min(blocks, static_cast<uint32_t>(fitting_blocks) * sm_count);
-    if (slot_blocks != team_sat_capacity) {
-      team_sat.allocate(slot_blocks);
-      team_sat_capacity = slot_blocks;
-    }
     size_t slots =
         static_cast<size_t>(slot_blocks) * (block_size / lanes_per_arena);
     if (slots != scratch_capacity) {
@@ -829,15 +821,13 @@ static void launch_ticks(CudaBatch::Impl &im, uint32_t ticks,
         im.next_block.get());
     check(cudaGetLastError(), "order kernel launch");
     persistent_step_kernel<<<im.slot_blocks, im.block_size, 0, im.stream>>>(
-        im.device_view.get(), im.arena_rows(), im.scratch.get(),
-        im.team_sat.get(), im.num_arenas, im.lanes_per_arena, ticks,
-        reset_counters, im.blocks, im.block_order.get(), im.block_cycles.get(),
-        im.next_block.get());
+        im.device_view.get(), im.arena_rows(), im.scratch.get(), im.num_arenas,
+        im.lanes_per_arena, ticks, reset_counters, im.blocks,
+        im.block_order.get(), im.block_cycles.get(), im.next_block.get());
   } else {
     resident_step_kernel<<<im.blocks, im.block_size, 0, im.stream>>>(
-        im.device_view.get(), im.arena_rows(), im.scratch.get(),
-        im.team_sat.get(), im.num_arenas, im.lanes_per_arena, ticks,
-        reset_counters);
+        im.device_view.get(), im.arena_rows(), im.scratch.get(), im.num_arenas,
+        im.lanes_per_arena, ticks, reset_counters);
   }
   check(cudaGetLastError(), "step kernel launch");
 }

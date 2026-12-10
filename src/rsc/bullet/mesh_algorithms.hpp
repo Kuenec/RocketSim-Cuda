@@ -3,7 +3,6 @@
 #include <cstdint>
 
 #include "rsc/bullet/algorithms.hpp"
-#include "rsc/bullet/box_triangle_sat.hpp"
 #include "rsc/bullet/gjk.hpp"
 #include "rsc/bullet/manifold.hpp"
 #include "rsc/bullet/world_types.hpp"
@@ -29,15 +28,14 @@ struct GateMeshParams {
   float margin;
   float maximum_distance;
   Aabb local_convex_aabb;
-  bool flat;
 };
 
-struct GateTriangle {
-  uint32_t tri_idx;
-  Vec3A q[3];
-  bool hit;
-  BoxTriangleSatContact contact;
+struct BoxTriangleContact {
+  Vec3A point_on_b_world;
+  float distance;
 };
+
+enum class TriangleTest : uint8_t { Miss, Hit, NeedsEpa };
 
 RS_HD Affine3A box_in_mesh_space(const Affine3A &child_world,
                                  const RigidBody &other) {
@@ -53,20 +51,17 @@ RS_HD GateMeshParams gate_mesh_params(const RigidBody &compound_obj,
                                       const Affine3A &box_in_mesh,
                                       const RigidBody &other) {
   const BoxShape &box = compound.child_shape;
-  bool identity = (other.collision_flags & k_flag_identity_transform) != 0;
-  bool no_angular = (other.collision_flags & k_flag_no_angular_motion) != 0;
   float breaking = min_f32(compound_obj.contact_breaking_threshold,
                            other.contact_breaking_threshold);
-  return {
-      child_world,           box.half_extents,          box.margin,
-      box.margin + breaking, box.get_aabb(box_in_mesh), no_angular || identity};
+  return {child_world, box.half_extents, box.margin, box.margin + breaking,
+          box.get_aabb(box_in_mesh)};
 }
 
 inline constexpr float k_gjk_loop_max_distance = 10.0f;
 
 struct BoxTriangleGjkContact {
   bool found;
-  BoxTriangleSatContact contact;
+  BoxTriangleContact contact;
 
   RS_HD void add_contact_point(Vec3A, Vec3A point_on_b_world, float depth) {
     found = true;
@@ -74,17 +69,27 @@ struct BoxTriangleGjkContact {
   }
 };
 
-RS_HD void gate_triangle_gjk(const GateMeshParams &p, const Affine3A &tri_trans,
-                             Epa2 &epa, GateTriangle &t) {
+template <PenetrationSolve Solve>
+RS_HD TriangleTest gate_triangle_gjk(const GateMeshParams &p,
+                                     const Affine3A &tri_trans,
+                                     const TriangleShape &tri, Epa2 &epa,
+                                     BoxTriangleContact &contact) {
   GjkPairDetector detector;
   detector.init(p.margin, 0.0f);
   BoxTriangleGjkContact result{false, {}};
-  detector.get_closest_points(
-      p.box_trans, tri_trans, k_gjk_loop_max_distance * k_gjk_loop_max_distance,
-      ConvexShape::box(p.half, p.margin),
-      ConvexShape::triangle(t.q[0], t.q[1], t.q[2]), epa, result);
-  t.hit = result.found && result.contact.distance < p.maximum_distance;
-  t.contact = result.contact;
+  if (!detector.get_closest_points<Solve>(
+          p.box_trans, tri_trans,
+          k_gjk_loop_max_distance * k_gjk_loop_max_distance,
+          ConvexShape::box(p.half, p.margin),
+          ConvexShape::triangle(tri.points[0], tri.points[1], tri.points[2]),
+          epa, result)) {
+    return TriangleTest::NeedsEpa;
+  }
+  if (!result.found || !(result.contact.distance < p.maximum_distance)) {
+    return TriangleTest::Miss;
+  }
+  contact = result.contact;
+  return TriangleTest::Hit;
 }
 
 RS_HD bool gate_triangle_overlaps(const GateMeshParams &p,
@@ -154,17 +159,6 @@ RS_HD bool gate_triangle_rejected(const GateMeshParams &p,
                                          r.world_threshold);
 }
 
-RS_HD GateTriangle gate_triangle_in_box(const Affine3A &mesh_to_box,
-                                        const TriangleShape &tri,
-                                        uint32_t triangle_idx) {
-  GateTriangle t;
-  t.tri_idx = triangle_idx;
-  t.q[0] = mesh_to_box.transform_point3a(tri.points[0]);
-  t.q[1] = mesh_to_box.transform_point3a(tri.points[1]);
-  t.q[2] = mesh_to_box.transform_point3a(tri.points[2]);
-  return t;
-}
-
 template <typename Sink> struct GateTriangleCollector {
   const GateMeshParams *params;
   const GateTriangleRejects *rejects;
@@ -177,10 +171,7 @@ template <typename Sink> struct GateTriangleCollector {
         gate_triangle_rejected(*params, *rejects, tri, triangle_idx)) {
       return;
     }
-    sink->push({triangle_idx,
-                {tri.points[0], tri.points[1], tri.points[2]},
-                false,
-                {}});
+    sink->push(triangle_idx, tri);
   }
 };
 
@@ -198,16 +189,15 @@ template <typename Callback> struct GateManifoldBuilder {
       : manifold(target), added(false), convex_obj(convex), tri_obj(tri),
         tris(triangles), callback(cb) {}
 
-  RS_HD void add(const GateTriangle &t) {
-    if (!t.hit ||
-        !(t.contact.distance <= manifold->contact_breaking_threshold)) {
+  RS_HD void add(uint32_t tri_idx, const BoxTriangleContact &contact) {
+    if (!(contact.distance <= manifold->contact_breaking_threshold)) {
       return;
     }
     added = true;
-    Vec3A emit_normal = tri_obj->world_trans.matrix3 * tris[t.tri_idx].normal;
+    Vec3A emit_normal = tri_obj->world_trans.matrix3 * tris[tri_idx].normal;
     manifold->add_contact_point(*convex_obj, *tri_obj, emit_normal,
-                                t.contact.point_on_b_world, t.contact.distance,
-                                static_cast<int>(t.tri_idx), *callback);
+                                contact.point_on_b_world, contact.distance,
+                                static_cast<int>(tri_idx), *callback);
   }
 
   RS_HD bool finish() {
@@ -222,10 +212,13 @@ template <typename Callback> struct GateSerialSink {
   const GateMeshParams *params;
   GateManifoldBuilder<Callback> *builder;
 
-  RS_HD void push(GateTriangle t) {
-    gate_triangle_gjk(*params, builder->tri_obj->world_trans,
-                      builder->callback->epa_workspace(), t);
-    builder->add(t);
+  RS_HD void push(uint32_t tri_idx, const TriangleShape &tri) {
+    BoxTriangleContact contact;
+    if (gate_triangle_gjk<PenetrationSolve::Inline>(
+            *params, builder->tri_obj->world_trans, tri,
+            builder->callback->epa_workspace(), contact) == TriangleTest::Hit) {
+      builder->add(tri_idx, contact);
+    }
   }
 };
 
