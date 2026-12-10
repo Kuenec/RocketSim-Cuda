@@ -38,6 +38,48 @@ void require(bool condition, const char *message) {
   }
 }
 
+constexpr double k_max_broadphase_cells = 1 << 20;
+
+void validate_arena_setup(const rsc::ArenaSetup &setup,
+                          const rsc::MutatorConfig &mutators) {
+  require(setup.min_pos.is_finite() && setup.max_pos.is_finite(),
+          "arena bounds must be finite");
+  require(setup.min_pos.x < setup.max_pos.x &&
+              setup.min_pos.y < setup.max_pos.y &&
+              setup.min_pos.z < setup.max_pos.z,
+          "arena min_pos must be below max_pos on every axis");
+  float cell_size_uu = rsc::grid_cell_size_uu(setup);
+  require(std::isfinite(cell_size_uu) && cell_size_uu > 0.0f,
+          "arena broadphase cell size must be finite and positive");
+  rsc::Vec3A range = setup.max_pos - setup.min_pos;
+  double total_cells = 1.0;
+  for (int axis = 0; axis < 3; ++axis) {
+    float cells = std::ceil(range[axis] / cell_size_uu);
+    require(std::isfinite(cells), "arena broadphase cell count is not finite");
+    total_cells *= static_cast<double>(std::max(cells, 1.0f));
+  }
+  require(total_cells <= k_max_broadphase_cells,
+          "arena broadphase would allocate more than 2^20 cells");
+  require(mutators.gravity.is_finite(), "arena gravity must be finite");
+  require(std::isfinite(mutators.car_mass) && mutators.car_mass > 0.0f,
+          "car mass must be finite and positive");
+  require(std::isfinite(mutators.ball_mass) && mutators.ball_mass > 0.0f,
+          "ball mass must be finite and positive");
+  require(std::isfinite(mutators.ball_radius) && mutators.ball_radius > 0.0f,
+          "ball radius must be finite and positive");
+  bool uses_boost_pads = setup.mode != rsc::GameMode::TheVoid &&
+                         setup.mode != rsc::GameMode::Dropshot;
+  if (uses_boost_pads && setup.has_custom_pads) {
+    require(!setup.custom_pads.empty(),
+            "a custom boost pad layout must not be empty");
+    require(std::all_of(setup.custom_pads.begin(), setup.custom_pads.end(),
+                        [](const rsc::BoostPadConfig &pad) {
+                          return pad.pos.is_finite();
+                        }),
+            "custom boost pad positions must be finite");
+  }
+}
+
 uint32_t device_arena_count(Backend backend, uint32_t num_arenas,
                             uint32_t hybrid_cpu_arenas) {
   switch (backend) {
@@ -876,6 +918,8 @@ ArenaBatch::ArenaBatch(Backend backend, std::shared_ptr<const MeshSet> meshes,
       setup.custom_pads.push_back({to_internal(p.pos), p.is_big});
     }
   }
+  rsc::MutatorConfig mutators = to_internal(config.mutators);
+  validate_arena_setup(setup, mutators);
   im.st = std::make_unique<rsc::HostStatic>(im.meshes->impl().library, setup);
   const rsc::ArenaStatic &view = im.st->view();
   im.num_pads = view.has_pads ? view.pads.num_pads : 0;
@@ -886,7 +930,6 @@ ArenaBatch::ArenaBatch(Backend backend, std::shared_ptr<const MeshSet> meshes,
     cars.push_back(internal);
     im.car_infos.push_back({c, spec.team, to_public(internal.config)});
   }
-  rsc::MutatorConfig mutators = to_internal(config.mutators);
   im.mutators.assign(im.num_arenas, mutators);
   uint32_t device_capacity =
       backend == Backend::Hybrid ? im.num_arenas : im.num_device_arenas;

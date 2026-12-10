@@ -68,6 +68,8 @@ struct ArenaSetup {
   std::vector<BoostPadConfig> custom_pads;
 };
 
+float grid_cell_size_uu(const ArenaSetup &setup);
+
 class HostStatic {
 public:
   HostStatic(const MeshLibrary &library, const ArenaSetup &setup);

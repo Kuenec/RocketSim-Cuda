@@ -35,6 +35,11 @@ CollisionMeshFile parse_cmf(const std::vector<uint8_t> &bytes) {
                              std::to_string(num_tris) + "/" +
                              std::to_string(num_vertices));
   }
+  size_t expected_size = 8 + static_cast<size_t>(num_tris) * 3 * 4 +
+                         static_cast<size_t>(num_vertices) * 3 * 4;
+  if (bytes.size() < expected_size) {
+    throw std::runtime_error("collision mesh file is truncated");
+  }
   CollisionMeshFile f;
   f.indices.resize(static_cast<size_t>(num_tris) * 3);
   for (auto &i : f.indices) {
@@ -48,6 +53,10 @@ CollisionMeshFile parse_cmf(const std::vector<uint8_t> &bytes) {
     v.x = u32_to_f32(read_u32(bytes, pos));
     v.y = u32_to_f32(read_u32(bytes, pos));
     v.z = u32_to_f32(read_u32(bytes, pos));
+    if (!v.is_finite()) {
+      throw std::runtime_error(
+          "invalid collision mesh file: non-finite vertex");
+    }
   }
   uint64_t num_indices = f.indices.size();
   uint64_t nv = f.vertices.size();
@@ -795,6 +804,8 @@ uint32_t world_add_dynamic_body(World &w, RigidBody body, uint8_t group,
   return body_idx;
 }
 
+}
+
 float grid_cell_size_uu(const ArenaSetup &setup) {
   switch (setup.mem_weight_mode) {
   case MemWeightMode::Light:
@@ -805,8 +816,6 @@ float grid_cell_size_uu(const ArenaSetup &setup) {
     return setup.max_aabb_len;
   }
   throw std::runtime_error("invalid memory weight mode");
-}
-
 }
 
 HostStatic::HostStatic(const MeshLibrary &library, const ArenaSetup &setup)
@@ -1145,9 +1154,6 @@ void HostStatic::build_pads() {
     for (size_t i = 0; i < 6; ++i) {
       pad_configs.push_back({big[i], true});
     }
-  }
-  if (pad_configs.empty()) {
-    throw std::runtime_error("boost pad layout is empty");
   }
   if (pad_configs.size() > static_cast<size_t>(k_max_pads)) {
     throw std::runtime_error("too many boost pads");
