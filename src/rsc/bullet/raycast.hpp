@@ -85,10 +85,13 @@ template <typename Closest, typename Report>
 RS_HD void ray_triangle_visit(const TriangleShape &tri, Vec3A from, Vec3A to,
                               float hf, float &lambda_max, Closest closest,
                               Report report) {
-  constexpr float edge_tolerance = -0.0001f;
-  float dist = tri.points[0].dot(tri.normal);
-  float dist_a = tri.normal.dot(from) - dist;
-  float dist_b = tri.normal.dot(to) - dist;
+  constexpr float unit_edge_tolerance = -0.0001f;
+  Vec3A face =
+      (tri.points[1] - tri.points[0]).cross(tri.points[2] - tri.points[0]);
+  float edge_tolerance = unit_edge_tolerance * face.length_squared();
+  float dist = tri.points[0].dot(face);
+  float dist_a = face.dot(from) - dist;
+  float dist_b = face.dot(to) - dist;
   if (dist_a * dist_b >= 0.0f) {
     return;
   }
@@ -98,20 +101,21 @@ RS_HD void ray_triangle_visit(const TriangleShape &tri, Vec3A from, Vec3A to,
     lambda_max = min_f32(lambda_max, hf);
     return;
   }
-  Vec3A point = from.lerp(to, distance);
+  float s = 1.0f - distance;
+  Vec3A point = from * s + to * distance;
   Vec3A v0p = tri.points[0] - point;
   Vec3A v1p = tri.points[1] - point;
   Vec3A cp0 = v0p.cross(v1p);
-  if (cp0.dot(tri.normal) < edge_tolerance) {
+  if (cp0.dot(face) < edge_tolerance) {
     return;
   }
   Vec3A v2p = tri.points[2] - point;
   Vec3A cp1 = v1p.cross(v2p);
-  if (cp1.dot(tri.normal) < edge_tolerance) {
+  if (cp1.dot(face) < edge_tolerance) {
     return;
   }
   Vec3A cp2 = v2p.cross(v0p);
-  if (cp2.dot(tri.normal) < edge_tolerance) {
+  if (cp2.dot(face) < edge_tolerance) {
     return;
   }
   float prev = closest();

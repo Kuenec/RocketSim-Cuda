@@ -239,9 +239,8 @@ struct TriangleShape {
   Vec3A normal;
 
   RS_HD static TriangleShape make(Vec3A p0, Vec3A p1, Vec3A p2) {
-    Vec3A e0 = p1 - p0;
-    Vec3A e2 = p0 - p2;
-    return {{p0, p1, p2}, e0.cross(-e2).normalize()};
+    Vec3A n = (p1 - p0).cross(p2 - p0);
+    return {{p0, p1, p2}, n * n.length_recip()};
   }
 
   RS_HD Vec3A edge(int index) const {

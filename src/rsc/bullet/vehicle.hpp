@@ -442,7 +442,7 @@ struct VehicleRL {
       hit.valid = true;
       hit.body_idx = static_cast<uint32_t>(idx);
       hit.point = point;
-      hit.normal = normal.normalize_or_zero();
+      hit.normal = normal;
       if (w.body(hit.body_idx).is_static_obj() && hit.normal.z > 0.999f &&
           abs_f32(point.z) < 1.0e-3f) {
         constexpr float eps = 1.1920929e-7f;
