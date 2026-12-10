@@ -132,6 +132,7 @@ pub enum Action {
     CarsIntoGoalBacks,
     CarsOverGoalFloorEdge,
     BallOnRoof,
+    HeatseekerCarOnBall,
     ExtraHitSeeds,
     WheelSeeds,
     FlipClockImports,
@@ -1670,6 +1671,59 @@ fn apply_action(
                 ours.set_ball_state(i as u32, &ours_ball)?;
                 arena.wake_ball();
                 ours.wake_ball(i as u32)?;
+            }
+        }
+        Action::HeatseekerCarOnBall => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let side: i8 = if rng.below(2) == 0 { 1 } else { -1 };
+                let mut ball = *arena.get_ball_state();
+                ball.hs_info.y_target_dir = side;
+                ball.hs_info.cur_target_speed = rng.range(2900.0, 4600.0);
+                ball.hs_info.time_since_hit = rng.range(0.0, 2.0);
+                let ball_pos = Vec3A::new(
+                    rng.range(-2500.0, 2500.0),
+                    rng.range(-3000.0, 3000.0),
+                    rng.range(300.0, 900.0),
+                );
+                let ball_vel = Vec3A::new(
+                    rng.range(-400.0, 400.0),
+                    rng.range(-400.0, 400.0),
+                    rng.range(-50.0, 50.0),
+                );
+                ball.phys = PhysState {
+                    pos: ball_pos,
+                    rot_mat: Mat3A::IDENTITY,
+                    vel: ball_vel,
+                    ang_vel: Vec3A::ZERO,
+                };
+                arena.set_ball_state(ball);
+                let mut ours_ball = ours.snapshot(i as u32)?.ball;
+                ours_ball.phys = to_ffi_phys(&ball.phys);
+                ours_ball.hs_info = ffi::HeatseekerInfo {
+                    y_target_dir: ball.hs_info.y_target_dir,
+                    cur_target_speed: ball.hs_info.cur_target_speed,
+                    time_since_hit: ball.hs_info.time_since_hit,
+                };
+                ours.set_ball_state(i as u32, &ours_ball)?;
+                let phys = PhysState {
+                    pos: ball_pos
+                        + Vec3A::new(
+                            rng.range(-25.0, 25.0),
+                            rng.range(-25.0, 25.0),
+                            rng.range(91.0, 103.0),
+                        ),
+                    rot_mat: Mat3A::from_rotation_z(
+                        rng.range(-std::f32::consts::PI, std::f32::consts::PI),
+                    ),
+                    vel: ball_vel,
+                    ang_vel: Vec3A::ZERO,
+                };
+                let core = CarCore {
+                    phys,
+                    ..CarCore::DEFAULT
+                };
+                arena.place_car(0, core);
+                ours.set_car_state(i as u32, 0, &ffi_core(&core))?;
             }
         }
         Action::FlipClockImports => {

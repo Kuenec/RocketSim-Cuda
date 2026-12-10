@@ -500,6 +500,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(wheel_seeds);
 
+    let mut heatseeker_car_on_ball = base(
+        "heatseeker_car_on_ball".into(),
+        GameMode::Heatseeker,
+        team_layout(1, 1, 0),
+    );
+    heatseeker_car_on_ball.arenas = 16;
+    heatseeker_car_on_ball.ticks = scale(3000);
+    heatseeker_car_on_ball.seed = 547;
+    heatseeker_car_on_ball.actions = (0..30)
+        .map(|k| (scale(100) * k + 1, Action::HeatseekerCarOnBall))
+        .collect();
+    out.push(heatseeker_car_on_ball);
+
     let mut heatseeker_steering = base(
         "heatseeker_ball_steering".into(),
         GameMode::Heatseeker,
