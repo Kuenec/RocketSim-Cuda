@@ -403,6 +403,12 @@ struct BodyPair {
   uint32_t body1;
 };
 
+struct BroadphaseBounds {
+  uint32_t body;
+  Vec3 min;
+  Vec3 max;
+};
+
 struct ContactManifold {
   uint32_t body0;
   uint32_t body1;
@@ -570,6 +576,8 @@ public:
                                 std::span<const uint32_t> car_order);
   bool restore_retained_pair_order(uint32_t arena,
                                    std::span<const BodyPair> order);
+  bool restore_broadphase_bounds(uint32_t arena,
+                                 std::span<const BroadphaseBounds> bounds);
   void refresh_collision_bounds(uint32_t arena);
   void clear_persistent_manifolds(uint32_t arena);
   void set_ball_state(uint32_t arena, const BallState &state);

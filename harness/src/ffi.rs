@@ -79,6 +79,14 @@ pub struct BodyPair {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug)]
+pub struct BroadphaseBounds {
+    pub body: u32,
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
 pub struct ContactManifold {
     pub body0: u32,
     pub body1: u32,
@@ -622,6 +630,13 @@ unsafe extern "C" {
         count: u32,
         restored: *mut bool,
     ) -> i32;
+    fn rsc_batch_restore_broadphase_bounds(
+        batch: *mut RscBatch,
+        arena: u32,
+        bounds: *const BroadphaseBounds,
+        count: u32,
+        restored: *mut bool,
+    ) -> i32;
     fn rsc_batch_refresh_collision_bounds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
@@ -762,8 +777,9 @@ pub fn check_abi() -> Result<(), String> {
         size_of::<StateErrorInfo>(),
         size_of::<WorldWheelNormals>(),
         size_of::<BodyPair>(),
+        size_of::<BroadphaseBounds>(),
     ];
-    let mut actual = [0u32; 29];
+    let mut actual = [0u32; 30];
     check(
         unsafe { rsc_abi_sizes(actual.as_mut_ptr(), actual.len() as u32) },
         "rsc_abi_sizes",
@@ -1437,6 +1453,27 @@ impl Batch {
                 )
             },
             "rsc_batch_restore_retained_pair_order",
+        )?;
+        Ok(restored)
+    }
+
+    pub fn restore_broadphase_bounds(
+        &mut self,
+        arena: u32,
+        bounds: &[BroadphaseBounds],
+    ) -> Result<bool, String> {
+        let mut restored = false;
+        check(
+            unsafe {
+                rsc_batch_restore_broadphase_bounds(
+                    self.0,
+                    arena,
+                    bounds.as_ptr(),
+                    bounds.len() as u32,
+                    &mut restored,
+                )
+            },
+            "rsc_batch_restore_broadphase_bounds",
         )?;
         Ok(restored)
     }

@@ -152,7 +152,8 @@ int rsc_abi_sizes(uint32_t *out, uint32_t count) {
                               sizeof(ContactManifold),
                               sizeof(StateErrorInfo),
                               sizeof(WorldWheelNormals),
-                              sizeof(BodyPair)};
+                              sizeof(BodyPair),
+                              sizeof(BroadphaseBounds)};
     if (count != sizeof(sizes) / sizeof(sizes[0])) {
       throw std::invalid_argument("ABI size table length mismatch");
     }
@@ -462,6 +463,14 @@ int rsc_batch_restore_retained_pair_order(RscBatch *batch, uint32_t arena,
   return guarded([&] {
     *restored =
         batch->batch->restore_retained_pair_order(arena, {pairs, count});
+  });
+}
+
+int rsc_batch_restore_broadphase_bounds(RscBatch *batch, uint32_t arena,
+                                        const BroadphaseBounds *bounds,
+                                        uint32_t count, bool *restored) {
+  return guarded([&] {
+    *restored = batch->batch->restore_broadphase_bounds(arena, {bounds, count});
   });
 }
 

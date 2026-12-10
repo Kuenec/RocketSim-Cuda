@@ -1486,6 +1486,31 @@ bool ArenaBatch::restore_retained_pair_order(uint32_t arena,
   return true;
 }
 
+bool ArenaBatch::restore_broadphase_bounds(
+    uint32_t arena, std::span<const BroadphaseBounds> bounds) {
+  Impl &im = *impl_;
+  im.check_arena(arena);
+  uint32_t first_dynamic = im.st->view().world.num_static_bodies;
+  if (bounds.size() != im.num_cars + 1) {
+    return false;
+  }
+  rsc::ArenaOp op{};
+  op.kind = rsc::ArenaOpKind::RestoreBroadphaseBounds;
+  for (uint32_t i = 0; i < bounds.size(); ++i) {
+    const BroadphaseBounds &bound = bounds[i];
+    rsc::Vec3A min{bound.min.x, bound.min.y, bound.min.z};
+    rsc::Vec3A max{bound.max.x, bound.max.y, bound.max.z};
+    if (bound.body != first_dynamic + i || !min.is_finite() ||
+        !max.is_finite() || !min.cmple(max).all() ||
+        (max - min).length_squared() >= 1e12f) {
+      return false;
+    }
+    op.dyn_bounds[i] = {min, max};
+  }
+  im.apply(arena, op);
+  return true;
+}
+
 void ArenaBatch::refresh_collision_bounds(uint32_t arena) {
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::RefreshCollisionBounds;

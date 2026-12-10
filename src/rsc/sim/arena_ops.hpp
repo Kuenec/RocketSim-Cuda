@@ -65,6 +65,12 @@ RS_HD void arena_refresh_collision_bounds(const ArenaStatic &st, Arena &a) {
   collision_update_aabbs(w);
 }
 
+RS_HD void arena_restore_broadphase_bounds(const ArenaStatic &st, Arena &a,
+                                           const Aabb *bounds) {
+  World w = arena_world(st, a);
+  collision_apply_aabbs(w, bounds);
+}
+
 RS_HD void arena_refresh_car_contacts(const ArenaStatic &st, Arena &a,
                                       uint32_t car_idx) {
   World w = arena_world(st, a);
@@ -448,7 +454,8 @@ enum class ArenaOpKind : uint8_t {
   RestoreBallExtraHitOrder,
   RestoreCarUpdateOrder,
   RestoreRetainedPairOrder,
-  RefreshCollisionBounds
+  RefreshCollisionBounds,
+  RestoreBroadphaseBounds
 };
 
 struct ArenaOp {
@@ -468,6 +475,7 @@ struct ArenaOp {
     ProxyOrderOp proxy_order;
     uint8_t car_order[k_max_cars];
     uint8_t pair_source[k_max_pairs];
+    Aabb dyn_bounds[k_max_dyn_bodies];
   };
 };
 
@@ -631,6 +639,9 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     break;
   case ArenaOpKind::RefreshCollisionBounds:
     arena_refresh_collision_bounds(st, a);
+    break;
+  case ArenaOpKind::RestoreBroadphaseBounds:
+    arena_restore_broadphase_bounds(st, a, op.dyn_bounds);
     break;
   }
 }
