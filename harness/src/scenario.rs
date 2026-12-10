@@ -147,6 +147,7 @@ pub enum Action {
     CarsOverGoalFloorEdge,
     BallOnRoof,
     LiftBallAndReseed,
+    CarUnderCeiling,
     HeatseekerCarOnBall,
     ConfigErrors,
     ExtraHitSeeds,
@@ -2108,6 +2109,28 @@ fn apply_action(
                 ours.set_ball_state(i as u32, &ours_ball)?;
                 arena.wake_ball();
                 ours.wake_ball(i as u32)?;
+            }
+        }
+        Action::CarUnderCeiling => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let phys = PhysState {
+                    pos: Vec3A::new(
+                        rng.range(-3000.0, 3000.0),
+                        rng.range(-4000.0, 4000.0),
+                        2048.0 - rng.range(18.0, 28.0),
+                    ),
+                    rot_mat: Mat3A::from_rotation_z(
+                        rng.range(-std::f32::consts::PI, std::f32::consts::PI),
+                    ) * Mat3A::from_rotation_x(std::f32::consts::PI),
+                    vel: Vec3A::new(0.0, 0.0, rng.range(0.0, 300.0)),
+                    ang_vel: Vec3A::ZERO,
+                };
+                let core = CarCore {
+                    phys,
+                    ..CarCore::DEFAULT
+                };
+                arena.place_car(0, core);
+                ours.set_car_state(i as u32, 0, &ffi_core(&core))?;
             }
         }
         Action::LiftBallAndReseed => {

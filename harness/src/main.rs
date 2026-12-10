@@ -332,6 +332,21 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(bound_refresh);
 
+    let mut ceiling_wheels = base(
+        "soccar_1v1_ceiling_wheels".into(),
+        GameMode::Soccar,
+        team_layout(1, 1, 0),
+    );
+    ceiling_wheels.arenas = 16;
+    ceiling_wheels.ticks = 200;
+    ceiling_wheels.controls = ControlSource::Idle;
+    ceiling_wheels.compare_every = 1;
+    ceiling_wheels.seed = 556;
+    ceiling_wheels.actions = (0..8u32)
+        .map(|k| (25 * k + 1, Action::CarUnderCeiling))
+        .collect();
+    out.push(ceiling_wheels);
+
     let mut flip_clock_imports = base(
         "soccar_2v2_flip_clock_imports".into(),
         GameMode::Soccar,
