@@ -288,6 +288,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(extra_hit_seeds);
 
+    let mut flip_clock_imports = base(
+        "soccar_2v2_flip_clock_imports".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    flip_clock_imports.arenas = 8;
+    flip_clock_imports.ticks = scale(3000);
+    flip_clock_imports.seed = 546;
+    flip_clock_imports.actions = (0..30)
+        .map(|k| (scale(100) * k + 7, Action::FlipClockImports))
+        .collect();
+    out.push(flip_clock_imports);
+
     for (arenas, seed) in [(512usize, 6u64), (1024, 5), (2048, 3), (4096, 4), (8192, 7)] {
         let mut wide = base(
             format!("soccar_1v1_batch{arenas}"),

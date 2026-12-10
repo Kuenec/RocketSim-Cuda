@@ -131,6 +131,7 @@ pub enum Action {
     CarsIntoGoalBacks,
     BallOnRoof,
     ExtraHitSeeds,
+    FlipClockImports,
     CarOps,
     SnapshotRoundTrip,
     CrossBatchCopy,
@@ -1626,6 +1627,28 @@ fn apply_action(
                 ours.set_ball_state(i as u32, &ours_ball)?;
                 arena.wake_ball();
                 ours.wake_ball(i as u32)?;
+            }
+        }
+        Action::FlipClockImports => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let a = i as u32;
+                for c in 0..scenario.cars.len() {
+                    let (is_flipping, has_flipped) = match rng.below(3) {
+                        0 => (true, false),
+                        1 => (false, true),
+                        _ => continue,
+                    };
+                    let mut up = *arena.get_car_state(c);
+                    up.is_flipping = is_flipping;
+                    up.has_flipped = has_flipped;
+                    up.flip_time = 0.0;
+                    let mut our = ours.snapshot(a)?.cars[c];
+                    our.is_flipping = is_flipping;
+                    our.has_flipped = has_flipped;
+                    our.flip_time = 0.0;
+                    arena.seed_car_state(c, up);
+                    ours.set_car_state_full(a, c as u32, &our)?;
+                }
             }
         }
         Action::ExtraHitSeeds => {
