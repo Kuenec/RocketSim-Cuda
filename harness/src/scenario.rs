@@ -146,6 +146,7 @@ pub enum Action {
     CarsIntoGoalBacks,
     CarsOverGoalFloorEdge,
     BallOnRoof,
+    LiftBallAndReseed,
     HeatseekerCarOnBall,
     ConfigErrors,
     ExtraHitSeeds,
@@ -1105,6 +1106,21 @@ fn car_slides_on_roof(
         ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
     }
     Ok(())
+}
+
+fn lift_ball_and_reseed(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Result<(), String> {
+    let manifolds: Vec<ContactManifold> = arena.contact_manifolds().collect();
+    let mut ball = *arena.get_ball_state();
+    ball.phys.pos.z += 300.0;
+    arena.set_ball_state(ball);
+    let mut ours_ball = ours.snapshot(i)?.ball;
+    ours_ball.phys = to_ffi_phys(&ball.phys);
+    ours.set_ball_state(i, &ours_ball)?;
+    if i % 2 == 1 {
+        arena.refresh_collision_bounds();
+        ours.refresh_collision_bounds(i)?;
+    }
+    set_manifolds_both("manifolds after a lift", arena, ours, i, &manifolds)
 }
 
 fn reverse_car_manifolds(arena: &mut Arena, ours: &mut ffi::Batch, i: u32) -> Result<(), String> {
@@ -2092,6 +2108,11 @@ fn apply_action(
                 ours.set_ball_state(i as u32, &ours_ball)?;
                 arena.wake_ball();
                 ours.wake_ball(i as u32)?;
+            }
+        }
+        Action::LiftBallAndReseed => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                lift_ball_and_reseed(arena, ours, i as u32)?;
             }
         }
         Action::ConfigErrors => check_config_errors(ctx.meshes, ctx.backend)?,

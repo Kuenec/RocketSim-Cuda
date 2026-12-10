@@ -601,6 +601,7 @@ unsafe extern "C" {
         num_cars: u32,
         restored: *mut bool,
     ) -> i32;
+    fn rsc_batch_refresh_collision_bounds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_clear_persistent_manifolds(batch: *mut RscBatch, arena: u32) -> i32;
     fn rsc_batch_set_ball_state(batch: *mut RscBatch, arena: u32, state: *const BallState) -> i32;
     fn rsc_batch_sleep_ball(batch: *mut RscBatch, arena: u32) -> i32;
@@ -1374,6 +1375,13 @@ impl Batch {
             "rsc_batch_restore_ball_extra_hit_order",
         )?;
         Ok(restored)
+    }
+
+    pub fn refresh_collision_bounds(&mut self, arena: u32) -> Result<(), String> {
+        check(
+            unsafe { rsc_batch_refresh_collision_bounds(self.0, arena) },
+            "rsc_batch_refresh_collision_bounds",
+        )
     }
 
     pub fn clear_persistent_manifolds(&mut self, arena: u32) -> Result<(), String> {
