@@ -618,6 +618,51 @@ RS_HD void dispatch_apply_pairs(World &w, Callback &callback, uint32_t num_jobs,
   }
 }
 
+RS_HD bool dispatch_wake_touched_ball(World &w, uint32_t ball_idx) {
+  RigidBody &ball = w.dyn_body(ball_idx);
+  if (ball.activation != ActivationState::Sleeping) {
+    return false;
+  }
+  const ArenaPhysics &a = *w.a;
+  for (uint32_t i = 0; i < a.num_active; ++i) {
+    const PersistentManifold &m = a.manifolds[a.active[i]];
+    uint32_t other;
+    if (m.body0_idx == ball_idx) {
+      other = m.body1_idx;
+    } else if (m.body1_idx == ball_idx) {
+      other = m.body0_idx;
+    } else {
+      continue;
+    }
+    if (m.num_points != 0 && w.body(other).user_idx == UserInfoType::Car) {
+      ball.force_activate();
+      return true;
+    }
+  }
+  return false;
+}
+
+template <typename Callback>
+RS_HD void dispatch_static_pairs_for_body(World &w, Callback &callback,
+                                          uint32_t body_idx) {
+  uint32_t handle = w.body(body_idx).broadphase_handle;
+  uint32_t next_job = 0;
+  for (uint32_t i = 0; i < w.a->num_pairs; ++i) {
+    BroadphasePair pair = w.a->pairs[i];
+    uint32_t other;
+    if (pair.proxy0 == handle) {
+      other = pair.proxy1;
+    } else if (pair.proxy1 == handle) {
+      other = pair.proxy0;
+    } else {
+      continue;
+    }
+    if (w.body(w.proxy(other).client_obj_idx).is_static_obj()) {
+      dispatch_pair(w, callback, i, 0, PlanSource::Inline, next_job);
+    }
+  }
+}
+
 RS_HD Aabb collision_body_aabb(const RigidBody &obj) {
   const Vec3A cbt = Vec3A::splat(k_contact_breaking_threshold);
   Aabb aabb = obj.shape.get_aabb(obj.world_trans);

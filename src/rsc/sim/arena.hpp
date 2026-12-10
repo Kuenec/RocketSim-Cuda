@@ -1402,6 +1402,11 @@ RS_HD void arena_step_tick(const ArenaStatic &st, Arena &a, StepScratch &sc,
   }
   if (lanes.leader()) {
     dispatch_apply_pairs(w, tracker, sc.num_gate_jobs, plans);
+    bool ball_woke = dispatch_wake_touched_ball(w, a.ball.rigid_body_idx);
+    island_sort_manifolds(w);
+    if (ball_woke) {
+      dispatch_static_pairs_for_body(w, tracker, a.ball.rigid_body_idx);
+    }
     dynamics_solve(w, sc.solver, tick_time);
     if constexpr (!Lanes::k_cooperative) {
       solver_finish(w, sc.solver, tick_time);

@@ -693,7 +693,6 @@ RS_HD void dynamics_predict_bodies(ArenaPhysics &a, float time_step,
 
 RS_HD void dynamics_solve(World &w, SolverScratch &sc, float time_step) {
   ArenaPhysics &a = *w.a;
-  island_sort_manifolds(w);
   a.skip_separated_special_rows =
       a.ball_only && a.num_dyn_bodies == 1 &&
       a.dyn_bodies[0].user_idx == UserInfoType::Ball &&
