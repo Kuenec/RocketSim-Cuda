@@ -4,6 +4,7 @@
 
 #include "rsc/math/hd.hpp"
 #include "rsc/math/libm.hpp"
+#include "rsc/math/ucrt_math.hpp"
 #include "rsc/math/vec.hpp"
 
 namespace rsc {
@@ -136,9 +137,9 @@ struct Angle {
     float yaw, pitch;
     if (abs_f32(forward.y) > k_f32_epsilon ||
         abs_f32(forward.x) > k_f32_epsilon) {
-      yaw = atan2f_glibc(forward.y, forward.x);
-      float dist_2d = forward.with_z(0.0f).length();
-      pitch = -atan2f_glibc(-forward.z, dist_2d);
+      yaw = ucrt_atan2f(forward.y, forward.x);
+      float dist_2d = sqrt_f32(forward.x * forward.x + forward.y * forward.y);
+      pitch = -ucrt_atan2f(-forward.z, dist_2d);
     } else {
       yaw = 0.0f;
       if (forward.z > k_f32_epsilon) {
@@ -156,18 +157,28 @@ struct Angle {
     return {yaw - rhs.yaw, pitch - rhs.pitch, roll - rhs.roll};
   }
 
+  RS_HD static float wrap_normalize(float val, float minmax) {
+    float result = fmod_f32(val, minmax * 2.0f);
+    if (result > minmax) {
+      result -= minmax * 2.0f;
+    } else if (result < -minmax) {
+      result += minmax * 2.0f;
+    }
+    return result;
+  }
+
   RS_HD void normalize_fix() {
-    yaw = rem_euclid_f32(yaw + k_pi, k_tau) - k_pi;
-    pitch = rem_euclid_f32(pitch + k_frac_pi_2, k_pi) - k_frac_pi_2;
-    roll = rem_euclid_f32(roll + k_pi, k_tau) - k_pi;
+    yaw = wrap_normalize(yaw, k_pi);
+    pitch = wrap_normalize(pitch, k_frac_pi_2);
+    roll = wrap_normalize(roll, k_pi);
   }
 
   RS_HD Vec3A get_forward_vec() const {
     float neg_pitch = -pitch;
-    float sp = sinf_glibc(neg_pitch);
-    float cp = cosf_glibc(neg_pitch);
-    float sy = sinf_glibc(yaw);
-    float cy = cosf_glibc(yaw);
+    float sp = sinf_ucrt(neg_pitch);
+    float cp = cosf_ucrt(neg_pitch);
+    float sy = sinf_ucrt(yaw);
+    float cy = cosf_ucrt(yaw);
     return {cp * cy, cp * sy, -sp};
   }
 

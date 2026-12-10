@@ -1299,6 +1299,10 @@ void ArenaBatch::demolish_car(uint32_t arena, uint32_t car) {
   impl_->apply_car_op(arena, car, rsc::ArenaOpKind::DemolishCar);
 }
 
+void ArenaBatch::seed_car_previous_extra_hit(uint32_t arena, uint32_t car) {
+  impl_->apply_car_op(arena, car, rsc::ArenaOpKind::SeedCarPreviousExtraHit);
+}
+
 void ArenaBatch::clear_persistent_manifolds(uint32_t arena) {
   rsc::ArenaOp op{};
   op.kind = rsc::ArenaOpKind::ClearManifolds;

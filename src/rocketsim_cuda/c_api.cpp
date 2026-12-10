@@ -411,6 +411,12 @@ int rsc_batch_demolish_car(RscBatch *batch, uint32_t arena, uint32_t car) {
   return guarded([&] { batch->batch->demolish_car(arena, car); });
 }
 
+int rsc_batch_seed_car_previous_extra_hit(RscBatch *batch, uint32_t arena,
+                                          uint32_t car) {
+  return guarded(
+      [&] { batch->batch->seed_car_previous_extra_hit(arena, car); });
+}
+
 int rsc_batch_clear_persistent_manifolds(RscBatch *batch, uint32_t arena) {
   return guarded([&] { batch->batch->clear_persistent_manifolds(arena); });
 }

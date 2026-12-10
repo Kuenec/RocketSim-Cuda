@@ -3,6 +3,7 @@
 #include <cstdint>
 
 #include "rsc/bullet/world_types.hpp"
+#include "rsc/math/ucrt_math.hpp"
 #include "rsc/sim/car.hpp"
 #include "rsc/sim/consts.hpp"
 #include "rsc/sim/dropshot.hpp"
@@ -84,21 +85,21 @@ RS_HD void ball_pre_tick_update(Ball &ball, RigidBody &rb, GameMode mode) {
     if (s.hs_info.y_target_dir == 0) {
       return;
     }
-    Angle vel_angle = Angle::from_forward(s.phys.vel);
+    Vec3A ball_vel = quantize_velocity_uu(s.phys.vel);
+    Vec3A ball_pos = quantize_position_uu(s.phys.pos);
+    Angle vel_angle = Angle::from_forward(ball_vel);
     Vec3A goal_target{
         0.0f, heatseeker::target_y * static_cast<float>(s.hs_info.y_target_dir),
         heatseeker::target_z};
-    Angle angle_to_goal = Angle::from_forward(goal_target - s.phys.pos);
+    Angle angle_to_goal = Angle::from_forward(goal_target - ball_pos);
     Angle delta = angle_to_goal - vel_angle;
-    float cur_speed = s.phys.vel.length();
+    delta.normalize_fix();
+    float cur_speed = ball_vel.length();
     float speed_ratio = cur_speed / heatseeker::max_speed;
     Angle na = vel_angle;
     float base = speed_ratio * tick_time;
     na.yaw += delta.yaw * base * heatseeker::horizontal_blend;
     na.pitch += delta.pitch * base * heatseeker::vertical_blend;
-    na.yaw = rem_euclid_f32(na.yaw, k_tau);
-    na.pitch = clamp_f32(na.pitch, -heatseeker::max_turn_pitch,
-                         heatseeker::max_turn_pitch);
     na.normalize_fix();
     na.pitch = clamp_f32(na.pitch, -heatseeker::max_turn_pitch,
                          heatseeker::max_turn_pitch);
@@ -106,7 +107,9 @@ RS_HD void ball_pre_tick_update(Ball &ball, RigidBody &rb, GameMode mode) {
     float new_speed = cur_speed + (s.hs_info.cur_target_speed - cur_speed) *
                                       heatseeker::speed_blend;
     Vec3A new_dir = na.get_forward_vec();
-    rb.lin_vel = new_dir * new_speed * uu_to_bt;
+    Vec3A new_vel = new_dir * new_speed;
+    rb.lin_vel = new_vel * uu_to_bt;
+    s.phys.vel = new_vel;
     s.hs_info.time_since_hit += tick_time;
     return;
   }
@@ -159,20 +162,31 @@ RS_HD Vec3A ue3_safe_normal(Vec3A v) {
   return v * (1.0f / sqrt_f32(len_sq));
 }
 
+RS_HD bool car_can_extra_hit(const CarState &state, uint64_t tick_count) {
+  if (!state.has_last_extra_hit_tick) {
+    return true;
+  }
+  uint64_t last = state.last_extra_hit_tick;
+  if (state.cache.has_previous_extra_hit &&
+      state.cache.previous_extra_hit == last) {
+    return last != tick_count;
+  }
+  return last > tick_count || tick_count - last > 1;
+}
+
 RS_HDI void ball_on_hit(Ball &ball, Car &car, GameMode mode,
                         const MutatorConfig &mut, uint64_t tick_count,
-                        RigidBody &rb, const StaticWorldData &world) {
+                        RigidBody &rb, const StaticWorldData &world,
+                        Vec3A ball_tick_start_vel, Vec3A car_tick_start_vel) {
   using namespace consts;
   BallState &s = ball.state;
   Vec3A car_forward = rotator_forward(world, car.state.phys.rot_mat.x_axis);
-  Vec3A rel_pos =
-      quant::quantize_position(s.phys.pos, quantize::pos_scale) -
-      quant::quantize_position(car.state.phys.pos, quantize::pos_scale);
-  Vec3A rel_vel = s.phys.vel - car.state.phys.vel;
+  Vec3A rel_pos = quantize_position_uu(s.phys.pos) -
+                  quantize_position_uu(car.state.phys.pos);
+  Vec3A rel_vel = ball_tick_start_vel - car_tick_start_vel;
   float rel_speed =
       min_f32_c(rel_vel.length(), ball::car_hit_impulse::max_delta_vel_uu);
-  bool can_accel = !car.state.has_last_extra_hit_tick ||
-                   car.state.last_extra_hit_tick + 1 < tick_count;
+  bool can_accel = car_can_extra_hit(car.state, tick_count);
   if (rel_speed > 0.0f && can_accel) {
     bool extra_z_scale =
         mode == GameMode::Hoops && car.state.cache.is_on_ground &&
@@ -190,9 +204,12 @@ RS_HDI void ball_on_hit(Ball &ball, Car &car, GameMode mode,
         hit_dir * rel_speed *
         curves::ball_car_extra_impulse_factor().get_output(rel_speed) *
         mut.ball_hit_extra_force_scale;
-    rb.add_linear_impulse(added * uu_to_bt, false, false);
+    Vec3A impulse = (added * uu_to_bt) * rb.get_mass();
+    rb.add_linear_impulse(impulse, true, false);
     car.state.has_last_extra_hit_tick = true;
     car.state.last_extra_hit_tick = tick_count;
+    car.state.cache.has_previous_extra_hit = false;
+    car.state.cache.previous_extra_hit = 0;
   }
   if (mode == GameMode::Heatseeker) {
     bool can_increase =
@@ -237,19 +254,25 @@ RS_HD void ball_on_world_hit(Ball &ball, RigidBody &rb, GameMode mode,
     }
     float y_target_dir = static_cast<float>(s.hs_info.y_target_dir);
     float rel_normal_y = normal.y * y_target_dir;
-    float rel_y = s.phys.pos.y * y_target_dir;
+    Vec3A ball_pos = quantize_position_uu(s.phys.pos);
+    float rel_y = ball_pos.y * y_target_dir;
     if (rel_normal_y <= -heatseeker::wall_bounce_change_y_normal &&
         rel_y >= arena_extent_y - heatseeker::wall_bounce_change_y_thresh) {
       s.hs_info.y_target_dir = static_cast<int8_t>(s.hs_info.y_target_dir * -1);
-      Vec3A goal_target{0.0f, heatseeker::target_y * y_target_dir,
+      Vec3A goal_target{0.0f,
+                        heatseeker::target_y *
+                            static_cast<float>(s.hs_info.y_target_dir),
                         heatseeker::target_z};
-      Vec3A dir_to_goal = (goal_target - s.phys.pos).normalize_or_zero();
+      float damping_scale =
+          ucrt_powf(max_f32(1.0f - rb.linear_damping, 0.0f), tick_time);
+      Vec3A ball_vel = s.phys.vel * uu_to_bt * damping_scale * bt_to_uu;
+      Vec3A dir_to_goal = (goal_target - ball_pos).normalize_or_zero();
       Vec3A bounce_dir =
           dir_to_goal * (1.0f - heatseeker::wall_bounce_up_frac) +
           Vec3A{0.0f, 0.0f, 1.0f} * heatseeker::wall_bounce_up_frac;
-      Vec3A bounce_impulse = bounce_dir * s.phys.vel.length() *
-                             heatseeker::wall_bounce_force_scale;
-      rb.add_linear_impulse(bounce_impulse * uu_to_bt, false, true);
+      Vec3A bounce_impulse =
+          bounce_dir * ball_vel.length() * heatseeker::wall_bounce_force_scale;
+      rb.add_linear_impulse(bounce_impulse * uu_to_bt, false, false);
     }
     return;
   }

@@ -88,6 +88,14 @@ RS_HD void arena_demolish_car(Arena &a, uint32_t car_idx) {
   car_demolish(a.cars[car_idx], a.mutators.respawn_delay);
 }
 
+RS_HD void arena_seed_car_previous_extra_hit(Arena &a, uint32_t car_idx) {
+  CarState &state = a.cars[car_idx].state;
+  state.has_last_extra_hit_tick = true;
+  state.last_extra_hit_tick = a.tick_count;
+  state.cache.has_previous_extra_hit = true;
+  state.cache.previous_extra_hit = a.tick_count;
+}
+
 RS_HD void arena_set_tile_states(Arena &a, const TileStates &tiles) {
   a.tiles = tiles;
   a.has_tiles = true;
@@ -373,7 +381,8 @@ enum class ArenaOpKind : uint8_t {
   RefreshCarContacts,
   RefreshCarContactState,
   RespawnCar,
-  DemolishCar
+  DemolishCar,
+  SeedCarPreviousExtraHit
 };
 
 struct ArenaOp {
@@ -531,6 +540,9 @@ RS_HD void arena_apply_op(const ArenaStatic &st, Arena &a, const ArenaOp &op) {
     break;
   case ArenaOpKind::DemolishCar:
     arena_demolish_car(a, op.index);
+    break;
+  case ArenaOpKind::SeedCarPreviousExtraHit:
+    arena_seed_car_previous_extra_hit(a, op.index);
     break;
   }
 }

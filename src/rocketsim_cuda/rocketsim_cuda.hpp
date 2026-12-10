@@ -106,6 +106,8 @@ struct CarCache {
   uint32_t demoer_idx;
   float boost_amount;
   float jump_elapsed;
+  bool has_previous_extra_hit;
+  uint64_t previous_extra_hit;
 };
 
 struct CarState {
@@ -546,6 +548,7 @@ public:
   void refresh_car_contact_state(uint32_t arena, uint32_t car);
   void respawn_car(uint32_t arena, uint32_t car);
   void demolish_car(uint32_t arena, uint32_t car);
+  void seed_car_previous_extra_hit(uint32_t arena, uint32_t car);
   void clear_persistent_manifolds(uint32_t arena);
   void set_ball_state(uint32_t arena, const BallState &state);
   void sleep_ball(uint32_t arena);

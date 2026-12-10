@@ -124,6 +124,8 @@ RS_HD rsc::CarState to_internal(const CarState &s) {
   r.cache.demoer_idx = optional_index(s.cache.has_demoer, s.cache.demoer_idx);
   r.cache.boost_amount = s.cache.boost_amount;
   r.cache.jump_elapsed = s.cache.jump_elapsed;
+  r.cache.has_previous_extra_hit = s.cache.has_previous_extra_hit;
+  r.cache.previous_extra_hit = s.cache.previous_extra_hit;
   return r;
 }
 
@@ -179,6 +181,8 @@ RS_HD CarState to_public(const rsc::CarState &r) {
       r.cache.demoer_idx >= 0 ? static_cast<uint32_t>(r.cache.demoer_idx) : 0;
   s.cache.boost_amount = r.cache.boost_amount;
   s.cache.jump_elapsed = r.cache.jump_elapsed;
+  s.cache.has_previous_extra_hit = r.cache.has_previous_extra_hit;
+  s.cache.previous_extra_hit = r.cache.previous_extra_hit;
   return s;
 }
 

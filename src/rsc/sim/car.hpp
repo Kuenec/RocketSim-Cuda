@@ -214,6 +214,8 @@ struct CarCache {
   float jump_inactive;
   bool jump_blocked;
   bool jump_cached_ground;
+  bool has_previous_extra_hit;
+  uint64_t previous_extra_hit;
 };
 
 struct CarState {
@@ -331,6 +333,8 @@ RS_HD CarState car_state_default() {
   s.cache.jump_inactive = 0.0f;
   s.cache.jump_blocked = false;
   s.cache.jump_cached_ground = true;
+  s.cache.has_previous_extra_hit = false;
+  s.cache.previous_extra_hit = 0;
   return s;
 }
 
@@ -371,6 +375,8 @@ RS_HD CarState car_state_from_core(CarState core) {
   s.cache.jump_inactive = !s.is_jumping && s.has_jumped ? jump_time : 0.0f;
   s.cache.jump_blocked = s.has_jumped || s.has_double_jumped || s.has_flipped;
   s.cache.jump_cached_ground = false;
+  s.cache.has_previous_extra_hit = false;
+  s.cache.previous_extra_hit = 0;
   return s;
 }
 

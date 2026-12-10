@@ -230,6 +230,7 @@ struct StepScratch {
   float real_throttle[k_max_cars];
   Mat3A tick_start_basis[k_max_cars];
   CarTickStart tick_start[k_max_cars];
+  Vec3A ball_tick_start_vel;
   WheelImpulse wheel_impulses[k_max_cars][k_num_wheels];
   Aabb body_aabbs[k_max_dyn_bodies];
   VehicleHit rays[k_max_cars][k_num_wheels];
@@ -624,7 +625,8 @@ RS_HD RigidBody &front_item_quantize_motion(Arena &a, World &w, StepScratch &sc,
     RigidBody &ball_rb = w.dyn_body(a.ball.rigid_body_idx);
     ball_rb.limit_vels(a.mutators.ball_max_speed * uu_to_bt,
                        ball::max_ang_speed);
-    quantize_body_motion(ball_rb);
+    ball_rb.update_inertia_tensor();
+    sc.ball_tick_start_vel = quantize_body_motion(ball_rb);
     return ball_rb;
   }
   RigidBody &rb = w.dyn_body(a.cars[item].rigid_body_idx);
@@ -634,13 +636,22 @@ RS_HD RigidBody &front_item_quantize_motion(Arena &a, World &w, StepScratch &sc,
   return rb;
 }
 
+RS_HD BallDamping arena_ball_damping(GameMode mode) {
+  return mode == GameMode::Heatseeker ? BallDamping::InPredict
+                                      : BallDamping::AtTickStart;
+}
+
 RS_HD void front_item_finish(Arena &a, World &w, const StepScratch &sc,
-                             uint32_t item, RigidBody &rb) {
+                             GameMode mode, uint32_t item, RigidBody &rb) {
   using namespace consts;
   if (item == a.num_cars) {
-    rb.update_inertia_tensor();
     a.ball.state.phys.vel = rb.lin_vel * bt_to_uu;
     a.ball.state.phys.ang_vel = rb.ang_vel;
+    rb.limit_vels(a.mutators.ball_max_speed * uu_to_bt, ball::max_ang_speed);
+    if (arena_ball_damping(mode) == BallDamping::AtTickStart &&
+        rb.activation != ActivationState::Sleeping) {
+      rb.apply_damping();
+    }
     return;
   }
   Car &car = a.cars[item];
@@ -671,7 +682,7 @@ RS_HD void arena_tick_front_item(const ArenaStatic &st, Arena &a,
   }
   RigidBody &rb = front_item_quantize_motion(a, w, sc, item);
   quantize_body_own_rotation(rb);
-  front_item_finish(a, w, sc, item, rb);
+  front_item_finish(a, w, sc, st.mode, item, rb);
 }
 
 RS_HD void arena_tick_front_items(const ArenaStatic &st, Arena &a,
@@ -696,7 +707,7 @@ RS_HD void arena_tick_front_items(const ArenaStatic &st, Arena &a,
     if (front_item_is_demoed_car(a, item)) {
       continue;
     }
-    front_item_finish(a, w, sc, item, *bodies[item]);
+    front_item_finish(a, w, sc, st.mode, item, *bodies[item]);
   }
 }
 
@@ -930,7 +941,8 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
           RigidBody &brb = w.dyn_body(a.ball.rigid_body_idx);
           Vec3A vel_before = brb.lin_vel;
           ball_on_hit(a.ball, a.cars[pa], st.mode, a.mutators, a.tick_count,
-                      brb, st.world);
+                      brb, st.world, sc.ball_tick_start_vel,
+                      sc.tick_start[pa].vel);
           Vec3A contact_point =
               (c.is_swap ? c.pos_world_on_a : c.pos_world_on_b) * bt_to_uu;
           Vec3A extra_hit_vel = (brb.lin_vel - vel_before) * bt_to_uu;
@@ -1344,11 +1356,11 @@ RS_HD void arena_step_tick(const ArenaStatic &st, Arena &a, StepScratch &sc,
   lanes.barrier();
   if constexpr (Lanes::k_cooperative) {
     for (uint32_t i = lanes.lane; i < a.phys.num_dyn_bodies; i += lanes.size) {
-      dynamics_predict_body(a.phys, i, tick_time);
+      dynamics_predict_body(a.phys, i, tick_time, arena_ball_damping(st.mode));
       sc.body_aabbs[i] = collision_body_aabb(a.phys.dyn_bodies[i]);
     }
   } else {
-    dynamics_predict_bodies(a.phys, tick_time);
+    dynamics_predict_bodies(a.phys, tick_time, arena_ball_damping(st.mode));
   }
   lanes.barrier();
   ContactTracker tracker{w, &sc, a.ball_only, RecordSink::Records, 0};

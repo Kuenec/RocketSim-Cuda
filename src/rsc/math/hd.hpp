@@ -268,14 +268,6 @@ RS_HDI float signum_f32(float x) {
 
 RS_HDI float fmod_f32(float x, float y) { return ::fmodf(x, y); }
 
-RS_HDI float rem_euclid_f32(float x, float rhs) {
-  float r = fmod_f32(x, rhs);
-  if (r < 0.0f) {
-    return r + abs_f32(rhs);
-  }
-  return r;
-}
-
 inline constexpr float k_f32_epsilon = 1.1920929e-7f;
 inline constexpr float k_f32_max = 3.40282347e38f;
 inline constexpr float k_f32_min = -3.40282347e38f;

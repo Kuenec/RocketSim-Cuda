@@ -627,7 +627,15 @@ RS_HDI void island_sort_manifolds(World &w) {
   }
 }
 
-RS_HD void dynamics_predict_body(ArenaPhysics &a, uint32_t i, float time_step) {
+enum class BallDamping : uint8_t { InPredict, AtTickStart };
+
+RS_HDI bool predict_damps(const RigidBody &body, BallDamping ball_damping) {
+  return ball_damping == BallDamping::InPredict ||
+         body.user_idx != UserInfoType::Ball;
+}
+
+RS_HD void dynamics_predict_body(ArenaPhysics &a, uint32_t i, float time_step,
+                                 BallDamping ball_damping) {
   RigidBody &body = a.dyn_bodies[i];
   if (body.user_idx != UserInfoType::Car && body.is_active()) {
     body.add_linear_impulse(a.gravity * time_step, false, true);
@@ -636,11 +644,14 @@ RS_HD void dynamics_predict_body(ArenaPhysics &a, uint32_t i, float time_step) {
     body.interp_world_trans = body.world_trans;
     return;
   }
-  body.apply_damping();
+  if (predict_damps(body, ball_damping)) {
+    body.apply_damping();
+  }
   body.interp_world_trans = body.predict_integration_trans(time_step);
 }
 
-RS_HD void dynamics_predict_bodies(ArenaPhysics &a, float time_step) {
+RS_HD void dynamics_predict_bodies(ArenaPhysics &a, float time_step,
+                                   BallDamping ball_damping) {
   RigidBody *rotating[k_max_dyn_bodies];
   const Mat3A *bases[k_max_dyn_bodies];
   Quat steps[k_max_dyn_bodies];
@@ -654,7 +665,9 @@ RS_HD void dynamics_predict_bodies(ArenaPhysics &a, float time_step) {
       body.interp_world_trans = body.world_trans;
       continue;
     }
-    body.apply_damping();
+    if (predict_damps(body, ball_damping)) {
+      body.apply_damping();
+    }
     body.interp_world_trans.translation = body.world_trans.translation;
     integrate_trans_no_rot(body.interp_world_trans.translation, body.lin_vel,
                            time_step);
