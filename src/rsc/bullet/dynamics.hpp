@@ -637,6 +637,13 @@ RS_HDI bool predict_damps(const RigidBody &body, BallDamping ball_damping) {
          body.user_idx != UserInfoType::Ball;
 }
 
+enum class PredictedBodies : uint8_t { Cars, NonCars };
+
+RS_HDI bool predicted_with(const RigidBody &body, PredictedBodies bodies) {
+  return (body.user_idx == UserInfoType::Car) ==
+         (bodies == PredictedBodies::Cars);
+}
+
 RS_HD void dynamics_predict_body(ArenaPhysics &a, uint32_t i, float time_step,
                                  BallDamping ball_damping) {
   RigidBody &body = a.dyn_bodies[i];
@@ -654,13 +661,17 @@ RS_HD void dynamics_predict_body(ArenaPhysics &a, uint32_t i, float time_step,
 }
 
 RS_HD void dynamics_predict_bodies(ArenaPhysics &a, float time_step,
-                                   BallDamping ball_damping) {
+                                   BallDamping ball_damping,
+                                   PredictedBodies bodies) {
   RigidBody *rotating[k_max_dyn_bodies];
   const Mat3A *bases[k_max_dyn_bodies];
   Quat steps[k_max_dyn_bodies];
   uint32_t n = 0;
   for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {
     RigidBody &body = a.dyn_bodies[i];
+    if (!predicted_with(body, bodies)) {
+      continue;
+    }
     if (body.user_idx != UserInfoType::Car && body.is_active()) {
       body.add_linear_impulse(a.gravity * time_step, false, true);
     }

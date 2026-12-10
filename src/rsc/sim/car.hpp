@@ -1580,7 +1580,7 @@ RS_HDI bool car_pre_tick_begin(Car &car, World &w, Rng &rng, GameMode mode,
 }
 
 RS_HDI void car_pre_tick_finish(Car &car, World &w, const MutatorConfig &mut,
-                                const CarPreTick &pre,
+                                const CarPreTick &pre, Vec3A tick_start_vel,
                                 const Mat3A *car_inertia_bases,
                                 const VehicleHit *precomputed_hits,
                                 float *deferred_throttle) {
@@ -1588,13 +1588,16 @@ RS_HDI void car_pre_tick_finish(Car &car, World &w, const MutatorConfig &mut,
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   CarState &s = car.state;
   float quant_throttle = quantize_axis_input(s.controls.throttle);
-  Vec3A forward = quat_rotate(rb.world_quat, {1.0f, 0.0f, 0.0f});
   int num_in_contact = s.num_wheels_in_contact();
-  float wheel_forward_speed_uu =
+  Vec3A wheel_vel_uu =
       rb.lin_vel == pre.lin_vel_before_jump
-          ? pre.forward_speed_uu
-          : forward.dot(quantize_velocity_uu(
-                limit_length(rb.lin_vel * bt_to_uu, car::max_speed)));
+          ? car_quantized_drive_velocity(tick_start_vel,
+                                         pre.lin_vel_before_jump)
+          : quantize_velocity_uu(
+                limit_length(rb.lin_vel * bt_to_uu, car::max_speed));
+  Vec3A wheel_forward =
+      quat_rotate(tick_start_quat(rb.world_trans.matrix3), {1.0f, 0.0f, 0.0f});
+  float wheel_forward_speed_uu = wheel_forward.dot(wheel_vel_uu);
   car_update_wheel_controls(car, wheel_forward_speed_uu, quant_throttle);
   bool refresh_sticky = car.refresh_sticky_on_step;
   car.refresh_sticky_on_step = false;

@@ -728,6 +728,13 @@ RS_HD void arena_push_car_landed(Arena &a, uint32_t c) {
                    Vec3A::zero());
 }
 
+RS_HD void arena_predict_car_body(const ArenaStatic &st, Arena &a, uint32_t c) {
+  dynamics_predict_body(a.phys,
+                        a.cars[c].rigid_body_idx - st.world.num_static_bodies,
+                        consts::tick_time, arena_ball_damping(st.mode));
+}
+
+template <typename Lanes>
 RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
                                         StepScratch &sc, bool precast) {
   World w = arena_world(st, a);
@@ -738,14 +745,22 @@ RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
                                            a.mutators, sc.tick_start_basis[c],
                                            sc.tick_start[c], sc.pre_ticks[c]);
   }
+  if constexpr (Lanes::k_cooperative) {
+    for (uint32_t c = 0; c < a.num_cars; ++c) {
+      arena_predict_car_body(st, a, c);
+    }
+  } else {
+    dynamics_predict_bodies(a.phys, consts::tick_time,
+                            arena_ball_damping(st.mode), PredictedBodies::Cars);
+  }
   for (uint32_t k = 0; k < a.num_cars; ++k) {
     uint32_t c = a.car_update_order[k];
     if (!sc.vehicle_run[c]) {
       continue;
     }
     car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
-                        sc.tick_start_basis, precast ? sc.rays[c] : nullptr,
-                        nullptr);
+                        sc.tick_start[c].vel, sc.tick_start_basis,
+                        precast ? sc.rays[c] : nullptr, nullptr);
     if (!sc.was_on_ground[c] && a.cars[c].state.cache.is_on_ground) {
       arena_push_car_landed(a, c);
     }
@@ -884,7 +899,7 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
     arena_give_due_pad_boosts(st, a);
   }
   if (lanes.size == 1) {
-    arena_car_pre_ticks_in_order(st, a, sc, false);
+    arena_car_pre_ticks_in_order<Lanes>(st, a, sc, false);
     return;
   }
   CarPhasePlan plan = arena_rays_precomputable(st, a)
@@ -935,14 +950,17 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
       sc.vehicle_run[c] = car_pre_tick_begin(a.cars[c], w, a.rng, st.mode,
                                              a.mutators, sc.tick_start_basis[c],
                                              sc.tick_start[c], sc.pre_ticks[c]);
+      arena_predict_car_body(st, a, c);
       if (sc.vehicle_run[c]) {
         car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
-                            sc.tick_start_basis, sc.rays[c],
+                            sc.tick_start[c].vel, sc.tick_start_basis,
+                            sc.rays[c],
                             per_wheel ? &sc.real_throttle[c] : nullptr);
       }
     }
   } else if (lanes.leader()) {
-    arena_car_pre_ticks_in_order(st, a, sc, plan == CarPhasePlan::Precast);
+    arena_car_pre_ticks_in_order<Lanes>(st, a, sc,
+                                        plan == CarPhasePlan::Precast);
   }
   lanes.barrier();
   if (wheel_lanes) {
@@ -1419,11 +1437,15 @@ RS_HD void arena_step_tick(const ArenaStatic &st, Arena &a, StepScratch &sc,
   lanes.barrier();
   if constexpr (Lanes::k_cooperative) {
     for (uint32_t i = lanes.lane; i < a.phys.num_dyn_bodies; i += lanes.size) {
-      dynamics_predict_body(a.phys, i, tick_time, arena_ball_damping(st.mode));
+      if (predicted_with(a.phys.dyn_bodies[i], PredictedBodies::NonCars)) {
+        dynamics_predict_body(a.phys, i, tick_time,
+                              arena_ball_damping(st.mode));
+      }
       sc.body_aabbs[i] = collision_body_aabb(a.phys.dyn_bodies[i]);
     }
   } else {
-    dynamics_predict_bodies(a.phys, tick_time, arena_ball_damping(st.mode));
+    dynamics_predict_bodies(a.phys, tick_time, arena_ball_damping(st.mode),
+                            PredictedBodies::NonCars);
   }
   lanes.barrier();
   ContactTracker tracker{w, &sc, a.ball_only, RecordSink::Records, 0};

@@ -432,9 +432,11 @@ RS_HD bool clamp_normal(Vec3A edge, Vec3A tri_normal_org,
       get_angle(edge_cross, tri_normal_org, local_contact_normal_on_b);
   if ((corrected_edge_angle < 0.0f && cur_angle < corrected_edge_angle) ||
       (corrected_edge_angle >= 0.0f && cur_angle > corrected_edge_angle)) {
-    float diff_angle = corrected_edge_angle - cur_angle;
-    Quat rotation = quat_from_axis_angle_simd(edge.normalize(), diff_angle);
-    out = quat_mul_vec3a(rotation, local_contact_normal_on_b);
+    float half_angle = (corrected_edge_angle - cur_angle) * 0.5f;
+    Vec3A axis = edge * (sinf_ucrt(half_angle) / edge.length());
+    Quat rotation{axis.x, axis.y, axis.z, cosf_ucrt(half_angle)};
+    out =
+        game_set_rotation_scalar_columns(rotation) * local_contact_normal_on_b;
     return true;
   }
   return false;
