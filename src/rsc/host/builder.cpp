@@ -1220,6 +1220,7 @@ uint32_t arena_add_car(const HostStatic &st, Arena &a, const CarSpec &spec) {
   car.info.idx = idx;
   car.info.team = spec.team;
   car.info.config = config;
+  car.info.stock_steering = stock_steering(config);
   car.rigid_body_idx = body_idx;
   car.vehicle.min_hit_dist_sq = config.wheel_ray_min_hit_dist_sq();
   car.vehicle.chassis_body_idx = body_idx;

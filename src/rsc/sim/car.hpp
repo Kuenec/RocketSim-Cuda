@@ -107,19 +107,23 @@ RS_HD CarBodyConfig car_body_preset_config(int preset) {
   return c;
 }
 
-RS_HD const consts::curves::SteeringCurves *
-stock_steering_degrees(const CarBodyConfig &config) {
+struct StockSteering {
+  bool found;
+  consts::curves::SteeringProfileId profile;
+};
+
+RS_HD StockSteering stock_steering(const CarBodyConfig &config) {
   using namespace consts::curves;
   for (int i = 0; i < k_num_steering_profiles; ++i) {
-    const SteeringProfile &profile =
-        steering_profile(static_cast<SteeringProfileId>(i));
+    SteeringProfileId id = static_cast<SteeringProfileId>(i);
+    const SteeringProfile &profile = steering_profile(id);
     if ((config.three_wheels || !profile.three_wheels_only) &&
         profile.radians.steer == config.steer_angle_curve &&
         profile.radians.powerslide == config.powerslide_steer_angle_curve) {
-      return &profile.degrees;
+      return {true, id};
     }
   }
-  return nullptr;
+  return {false, SteeringProfileId::Default};
 }
 
 RS_HD bool wheel_pair_same_geometry(const WheelPairConfig &a,
@@ -410,6 +414,7 @@ struct MutatorConfig {
 struct CarInfo {
   uint32_t idx;
   Team team;
+  StockSteering stock_steering;
   CarBodyConfig config;
 };
 
@@ -729,7 +734,10 @@ RS_HD void car_update_wheel_controls(Car &car, float forward_speed_uu,
   float steer_angle = 0.0f;
   if (proc_steer != 0.0f) {
     const CarBodyConfig &config = car.info.config;
-    const curves::SteeringCurves *degrees = stock_steering_degrees(config);
+    const curves::SteeringCurves *degrees =
+        car.info.stock_steering.found
+            ? &curves::steering_profile(car.info.stock_steering.profile).degrees
+            : nullptr;
     const LinearPieceCurve<6> &steer =
         degrees != nullptr ? degrees->steer : config.steer_angle_curve;
     const LinearPieceCurve<2> &powerslide =
