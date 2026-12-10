@@ -104,6 +104,7 @@ pub enum Action {
     RandomBall,
     BallIntoFloor,
     BallIntoWalls,
+    BallOverGoalFloorEdge,
     HeatseekerBall,
     RandomCars,
     TransplantCars,
@@ -129,6 +130,7 @@ pub enum Action {
     PadKick,
     CarsOnSideWalls,
     CarsIntoGoalBacks,
+    CarsOverGoalFloorEdge,
     BallOnRoof,
     ExtraHitSeeds,
     WheelSeeds,
@@ -687,6 +689,24 @@ fn ball_into_walls(rng: &mut SplitMix) -> PhysState {
         rot_mat: random_rot(rng),
         vel: Vec3A::new(vel_x, vel_y, -rng.range(0.0, 1500.0)),
         ang_vel: random_vec(rng, Vec3A::splat(-5.0), Vec3A::splat(5.0)),
+    }
+}
+
+fn goal_floor_edge_y(rng: &mut SplitMix) -> f32 {
+    let side = if rng.below(2) == 0 { 1.0 } else { -1.0 };
+    side * rng.range(5040.0, 5240.0)
+}
+
+fn ball_over_goal_floor_edge(rng: &mut SplitMix) -> PhysState {
+    PhysState {
+        pos: Vec3A::new(
+            rng.range(-650.0, 650.0),
+            goal_floor_edge_y(rng),
+            rng.range(91.3, 93.0),
+        ),
+        rot_mat: random_rot(rng),
+        vel: Vec3A::new(rng.range(-300.0, 300.0), rng.range(-700.0, 700.0), 0.0),
+        ang_vel: random_vec(rng, Vec3A::splat(-3.0), Vec3A::splat(3.0)),
     }
 }
 
@@ -1338,12 +1358,14 @@ fn apply_action(
         Action::RandomBall
         | Action::BallIntoFloor
         | Action::BallIntoWalls
+        | Action::BallOverGoalFloorEdge
         | Action::HeatseekerBall => {
             for (i, arena) in upstream.iter_mut().enumerate() {
                 let mut ball = BallState::DEFAULT;
                 ball.phys = match action {
                     Action::BallIntoFloor => ball_into_floor(rng),
                     Action::BallIntoWalls => ball_into_walls(rng),
+                    Action::BallOverGoalFloorEdge => ball_over_goal_floor_edge(rng),
                     Action::HeatseekerBall => heatseeker_ball(rng, &mut ball),
                     _ => random_phys(rng, mode),
                 };
@@ -1837,6 +1859,32 @@ fn apply_action(
                         ),
                         rot_mat,
                         vel: rot_mat * Vec3A::new(rng.range(300.0, 1800.0), 0.0, 0.0),
+                        ang_vel: Vec3A::ZERO,
+                    };
+                    let core = CarCore {
+                        phys,
+                        boost: 50.0,
+                        ..CarCore::DEFAULT
+                    };
+                    arena.place_car(c, core);
+                    ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::CarsOverGoalFloorEdge => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                for c in 0..scenario.cars.len() {
+                    let rot_mat = Mat3A::from_rotation_z(
+                        rng.range(-std::f32::consts::PI, std::f32::consts::PI),
+                    );
+                    let phys = PhysState {
+                        pos: Vec3A::new(
+                            rng.range(-650.0, 650.0),
+                            goal_floor_edge_y(rng),
+                            rng.range(17.0, 19.0),
+                        ),
+                        rot_mat,
+                        vel: rot_mat * Vec3A::new(rng.range(-1000.0, 1000.0), 0.0, 0.0),
                         ang_vel: Vec3A::ZERO,
                     };
                     let core = CarCore {

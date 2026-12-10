@@ -468,6 +468,25 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         .collect();
     out.push(ball_into_walls);
 
+    let mut goal_floor_edges = base(
+        "soccar_2v2_goal_floor_edges".into(),
+        GameMode::Soccar,
+        team_layout(2, 2, 0),
+    );
+    goal_floor_edges.arenas = 16;
+    goal_floor_edges.ticks = scale(4000);
+    goal_floor_edges.seed = 546;
+    goal_floor_edges.actions = (0..20)
+        .flat_map(|k| {
+            let at = scale(200) * k + 1;
+            [
+                (at, Action::BallOverGoalFloorEdge),
+                (at, Action::CarsOverGoalFloorEdge),
+            ]
+        })
+        .collect();
+    out.push(goal_floor_edges);
+
     let mut wheel_seeds = base(
         "soccar_2v2_wheel_seeds".into(),
         GameMode::Soccar,
