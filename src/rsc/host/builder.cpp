@@ -650,62 +650,10 @@ MutatorConfig default_mutators(GameMode mode) {
 }
 
 CarBodyConfig car_body_preset(int idx) {
-  static const Vec3A hitbox_sizes[7] = {
-      {120.50738f, 86.69941f, 38.659073f},  {130.42679f, 85.77995f, 33.8f},
-      {131.31978f, 87.170364f, 31.894402f}, {133.99236f, 83.021f, 32.8f},
-      {129.5192f, 84.68787f, 36.659073f},   {123.22023f, 79.21031f, 44.159073f},
-      {120.64101f, 86.833405f, 38.7931f}};
-  static const Vec3A hitbox_offsets[7] = {
-      {13.87566f, 0.0f, 20.754988f}, {9.0f, 0.0f, 15.75f},
-      {9.008572f, 0.0f, 12.0942f},   {12.5f, 0.0f, 11.75f},
-      {13.87566f, 0.0f, 20.754988f}, {11.37566f, 0.0f, 21.504988f},
-      {13.87566f, 0.0f, 15.00499f}};
-  static const float front_rads[7] = {12.5f, 12.0f, 12.5f, 13.5f,
-                                      12.5f, 15.0f, 12.5f};
-  static const float back_rads[7] = {15.0f, 13.5f, 17.0f, 15.0f,
-                                     15.0f, 15.0f, 15.0f};
-  static const float front_rest[7] = {38.755f, 33.95f,  31.9242f, 29.7f,
-                                      38.755f, 39.505f, 33.00499f};
-  static const float back_rest[7] = {37.055f, 33.85f,  27.9242f,  29.666f,
-                                     37.055f, 39.105f, 31.304989f};
-  static const Vec3A front_offsets[7] = {
-      {51.25f, 25.90f, 20.755f},  {50.30f, 31.10f, 15.75f},
-      {49.97f, 27.80f, 12.0942f}, {51.50f, 26.67f, 11.75f},
-      {51.25f, 25.90f, 20.755f},  {51.25f, 25.90f, 21.505f},
-      {51.25f, 5.0f, 15.00499f}};
-  static const Vec3A back_offsets[7] = {
-      {-33.75f, 29.50f, 20.755f},  {-34.75f, 33.00f, 15.75f},
-      {-35.43f, 20.28f, 12.0942f}, {-35.75f, 35.00f, 11.75f},
-      {-34.00f, 29.50f, 20.755f},  {-33.75f, 29.50f, 21.505f},
-      {-34.25f, 29.5f, 15.00499f}};
-  if (idx < 0 || idx >= 7) {
+  if (idx < 0 || idx >= consts::car::num_body_presets) {
     throw std::runtime_error("car body preset index out of range");
   }
-  CarBodyConfig c;
-  c.hitbox_size = hitbox_sizes[idx];
-  c.hitbox_pos_offset = hitbox_offsets[idx];
-  c.front_wheels = {front_rads[idx], front_rest[idx], front_offsets[idx]};
-  c.back_wheels = {back_rads[idx], back_rest[idx], back_offsets[idx]};
-  c.three_wheels = idx == 6;
-  c.has_preset = true;
-  c.preset = static_cast<CarBodyPreset>(idx);
-  c.has_respawn_height = false;
-  c.respawn_height_uu = 0.0f;
-  c.dodge_deadzone = 0.5f;
-  if (idx == 2) {
-    c.steer_angle_curve = consts::curves::plank_steer_angle_from_speed();
-    c.powerslide_steer_angle_curve =
-        consts::curves::plank_powerslide_steer_angle_from_speed();
-  } else if (idx == 6) {
-    c.steer_angle_curve = consts::curves::steer_angle_from_speed_threewheel();
-    c.powerslide_steer_angle_curve =
-        consts::curves::powerslide_steer_angle_from_speed();
-  } else {
-    c.steer_angle_curve = consts::curves::steer_angle_from_speed();
-    c.powerslide_steer_angle_curve =
-        consts::curves::powerslide_steer_angle_from_speed();
-  }
-  return c;
+  return car_body_preset_config(idx);
 }
 
 namespace {
@@ -1165,21 +1113,17 @@ uint32_t arena_add_car(const HostStatic &st, Arena &a, const CarSpec &spec) {
       w.dyn_body(body_idx).inv_mass,
       config.front_wheels.connection_point_offset.x * uu_to_bt,
       config.back_wheels.connection_point_offset.x * uu_to_bt, strengths);
+  CarWheelSetup wheel_setup = car_body_wheel_setup(config);
   for (int i = 0; i < k_num_wheels; ++i) {
-    bool front = i < 2;
-    bool left = i % 2 == 0;
-    const WheelPairConfig &wheel =
-        front ? config.front_wheels : config.back_wheels;
-    Vec3A offset = wheel.connection_point_offset;
-    if (left) {
-      offset.y *= -1.0f;
+    const WheelPairConfig &pair = wheel_setup.pairs[i / 2];
+    Vec3A connection = pair.connection_point_offset;
+    if (i % 2 == 0) {
+      connection.y = -connection.y;
     }
-    float rest =
-        wheel.suspension_rest_length - vehicle_consts::max_suspension_travel;
     car.vehicle.wheels[i] = WheelInfo::make_default();
-    car.vehicle.wheels[i].set_params(offset * uu_to_bt, rest * uu_to_bt,
-                                     wheel.wheel_radius * uu_to_bt,
-                                     strengths[i]);
+    car.vehicle.wheels[i].set_params(
+        connection * uu_to_bt, pair.suspension_rest_length * uu_to_bt,
+        pair.wheel_radius * uu_to_bt, strengths[i]);
   }
   car.vel_impulse_cache = Vec3A::zero();
   car.sticky_gate_prev = false;

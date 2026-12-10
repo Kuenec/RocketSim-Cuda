@@ -63,6 +63,115 @@ struct CarBodyConfig {
   }
 };
 
+RS_HD CarBodyConfig car_body_preset_config(int preset) {
+  static constexpr float hitbox_offsets[consts::car::num_body_presets][3] = {
+      {13.87566f, 0.0f, 20.754988f}, {9.0f, 0.0f, 15.75f},
+      {9.008572f, 0.0f, 12.0942f},   {12.5f, 0.0f, 11.75f},
+      {13.87566f, 0.0f, 20.754988f}, {11.37566f, 0.0f, 21.504988f},
+      {13.87566f, 0.0f, 15.00499f}};
+  static constexpr float front_rads[consts::car::num_body_presets] = {
+      12.5f, 12.0f, 12.5f, 13.5f, 12.5f, 15.0f, 12.5f};
+  static constexpr float back_rads[consts::car::num_body_presets] = {
+      15.0f, 13.5f, 17.0f, 15.0f, 15.0f, 15.0f, 15.0f};
+  static constexpr float front_rest[consts::car::num_body_presets] = {
+      38.755f, 33.95f, 31.9242f, 29.7f, 38.755f, 39.505f, 33.00499f};
+  static constexpr float back_rest[consts::car::num_body_presets] = {
+      37.055f, 33.85f, 27.9242f, 29.666f, 37.055f, 39.105f, 31.304989f};
+  static constexpr float front_offsets[consts::car::num_body_presets][3] = {
+      {51.25f, 25.90f, 20.755f},  {50.30f, 31.10f, 15.75f},
+      {49.97f, 27.80f, 12.0942f}, {51.50f, 26.67f, 11.75f},
+      {51.25f, 25.90f, 20.755f},  {51.25f, 25.90f, 21.505f},
+      {51.25f, 5.0f, 15.00499f}};
+  static constexpr float back_offsets[consts::car::num_body_presets][3] = {
+      {-33.75f, 29.50f, 20.755f},  {-34.75f, 33.00f, 15.75f},
+      {-35.43f, 20.28f, 12.0942f}, {-35.75f, 35.00f, 11.75f},
+      {-34.00f, 29.50f, 20.755f},  {-33.75f, 29.50f, 21.505f},
+      {-34.25f, 29.5f, 15.00499f}};
+  CarBodyConfig c;
+  Vec3A unpadded = consts::car::hitbox_unpadded_size_uu(preset);
+  c.hitbox_size = {unpadded.x + consts::car::hitbox_padding_uu,
+                   unpadded.y + consts::car::hitbox_padding_uu,
+                   unpadded.z + consts::car::hitbox_padding_uu};
+  c.hitbox_pos_offset = {hitbox_offsets[preset][0], hitbox_offsets[preset][1],
+                         hitbox_offsets[preset][2]};
+  c.front_wheels = {front_rads[preset],
+                    front_rest[preset],
+                    {front_offsets[preset][0], front_offsets[preset][1],
+                     front_offsets[preset][2]}};
+  c.back_wheels = {back_rads[preset],
+                   back_rest[preset],
+                   {back_offsets[preset][0], back_offsets[preset][1],
+                    back_offsets[preset][2]}};
+  c.three_wheels = preset == 6;
+  c.has_preset = true;
+  c.preset = static_cast<CarBodyPreset>(preset);
+  c.has_respawn_height = false;
+  c.respawn_height_uu = 0.0f;
+  c.dodge_deadzone = 0.5f;
+  if (preset == 2) {
+    c.steer_angle_curve = consts::curves::plank_steer_angle_from_speed();
+    c.powerslide_steer_angle_curve =
+        consts::curves::plank_powerslide_steer_angle_from_speed();
+  } else if (preset == 6) {
+    c.steer_angle_curve = consts::curves::steer_angle_from_speed_threewheel();
+    c.powerslide_steer_angle_curve =
+        consts::curves::powerslide_steer_angle_from_speed();
+  } else {
+    c.steer_angle_curve = consts::curves::steer_angle_from_speed();
+    c.powerslide_steer_angle_curve =
+        consts::curves::powerslide_steer_angle_from_speed();
+  }
+  return c;
+}
+
+RS_HD bool wheel_pair_same_geometry(const WheelPairConfig &a,
+                                    const WheelPairConfig &b) {
+  return a.wheel_radius == b.wheel_radius &&
+         a.suspension_rest_length == b.suspension_rest_length &&
+         a.connection_point_offset == b.connection_point_offset;
+}
+
+RS_HD int car_body_preset_index(const CarBodyConfig &config) {
+  int found = -1;
+  for (int preset = 0; preset < consts::car::num_body_presets; ++preset) {
+    CarBodyConfig candidate = car_body_preset_config(preset);
+    if (config.hitbox_size == candidate.hitbox_size &&
+        config.hitbox_pos_offset == candidate.hitbox_pos_offset &&
+        wheel_pair_same_geometry(config.front_wheels, candidate.front_wheels) &&
+        wheel_pair_same_geometry(config.back_wheels, candidate.back_wheels) &&
+        config.three_wheels == candidate.three_wheels) {
+      if (found >= 0) {
+        return -1;
+      }
+      found = preset;
+    }
+  }
+  return found;
+}
+
+struct CarWheelSetup {
+  WheelPairConfig pairs[2];
+};
+
+RS_HD CarWheelSetup car_body_wheel_setup(const CarBodyConfig &config) {
+  bool stock = car_body_preset_index(config) >= 0;
+  float hitbox_z = config.hitbox_pos_offset.z;
+  CarWheelSetup setup{{config.front_wheels, config.back_wheels}};
+  for (int i = 0; i < 2; ++i) {
+    WheelPairConfig &pair = setup.pairs[i];
+    pair.suspension_rest_length -= vehicle_consts::max_suspension_travel;
+    if (stock) {
+      float axle_z = hitbox_z - pair.suspension_rest_length;
+      axle_z =
+          floor_f32(axle_z * vehicle_consts::axle_rest_height_scale + 0.5f) /
+          vehicle_consts::axle_rest_height_scale;
+      pair.connection_point_offset.z = hitbox_z;
+      pair.suspension_rest_length = hitbox_z - axle_z;
+    }
+  }
+  return setup;
+}
+
 struct RaycastHitInfo {
   Vec3A hit_point;
   Vec3A hit_normal;

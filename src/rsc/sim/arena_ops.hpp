@@ -244,9 +244,21 @@ RS_HD void make_ball_collision_shape(GameMode mode,
   shape = Shape::make_sphere(sphere.radius);
 }
 
+RS_HD Vec3A stock_box_half_extent_bt(int preset) {
+  Vec3A unpadded = consts::car::hitbox_unpadded_size_uu(preset);
+  float half_padding_bt =
+      (consts::car::hitbox_padding_uu * 0.5f) / consts::bt_to_uu;
+  Vec3A setup_half =
+      (unpadded * consts::uu_to_bt) * 0.5f + Vec3A::splat(half_padding_bt);
+  return (setup_half * consts::bt_to_uu) * consts::uu_to_bt;
+}
+
 RS_HD Shape make_car_shape(const CarBodyConfig &config, float car_mass,
                            Vec3A &inertia) {
-  BoxShape child = BoxShape::make(config.hitbox_size * consts::uu_to_bt * 0.5f);
+  int preset = car_body_preset_index(config);
+  BoxShape child = BoxShape::make(preset >= 0 ? stock_box_half_extent_bt(preset)
+                                              : config.hitbox_size *
+                                                    consts::uu_to_bt * 0.5f);
   inertia = child.calculate_local_inertia(car_mass);
   Affine3A offset{Mat3A::identity(),
                   config.hitbox_pos_offset * consts::uu_to_bt};

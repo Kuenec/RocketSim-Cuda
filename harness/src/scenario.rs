@@ -649,6 +649,10 @@ fn respawn_height_uu(car_index: usize) -> Option<f32> {
     (car_index % 2 == 1).then_some(40.0 + 7.5 * car_index as f32)
 }
 
+fn custom_hitbox_growth_uu(car_index: usize) -> Option<f32> {
+    (car_index % 4 == 2).then_some(1.5)
+}
+
 fn batch_desc(
     scenario: &Scenario,
     backend: &Backend,
@@ -662,6 +666,9 @@ fn batch_desc(
         if let Some(height_uu) = respawn_height_uu(index) {
             config.has_respawn_height = true;
             config.respawn_height_uu = height_uu;
+        }
+        if let Some(growth_uu) = custom_hitbox_growth_uu(index) {
+            config.hitbox_size.x += growth_uu;
         }
         cars.push(ffi::CarSpec {
             team: team as u8,
@@ -702,10 +709,15 @@ pub fn run(
                 .with_rng_seed(seed);
             let mut arena = Arena::new_with_config(config);
             for (index, &(team, body)) in scenario.cars.iter().enumerate() {
-                let config = match respawn_height_uu(index) {
-                    Some(height_uu) => BODIES[body].with_respawn_height_uu(height_uu),
-                    None => BODIES[body],
-                };
+                let mut config = BODIES[body];
+                if let Some(height_uu) = respawn_height_uu(index) {
+                    config = config.with_respawn_height_uu(height_uu);
+                }
+                if let Some(growth_uu) = custom_hitbox_growth_uu(index) {
+                    let mut size = config.hitbox_size();
+                    size.x += growth_uu;
+                    config = config.with_hitbox_size(size);
+                }
                 arena.add_car(team, config);
             }
             arena

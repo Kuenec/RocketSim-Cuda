@@ -94,6 +94,16 @@ RS_HD Aabb get_aabb(GameMode mode) {
 
 namespace car {
 inline constexpr float mass_bt = 180.0f;
+inline constexpr float hitbox_padding_uu = 2.5f;
+inline constexpr int num_body_presets = 7;
+RS_HD Vec3A hitbox_unpadded_size_uu(int preset) {
+  static constexpr float sizes[num_body_presets][3] = {
+      {118.00738f, 84.19941f, 36.159073f},  {127.92678f, 83.27995f, 31.3f},
+      {128.81978f, 84.670364f, 29.394402f}, {131.49236f, 80.521f, 30.3f},
+      {127.01919f, 82.18787f, 34.159073f},  {120.72023f, 76.71031f, 41.659073f},
+      {118.00738f, 84.19941f, 36.159073f}};
+  return {sizes[preset][0], sizes[preset][1], sizes[preset][2]};
+}
 inline constexpr PhysicsCoefs base_coefs{0.3f, 0.1f};
 inline constexpr PhysicsCoefs hit_ball_coefs{2.0f, 0.0f};
 inline constexpr PhysicsCoefs hit_world_coefs{0.3f, 0.3f};

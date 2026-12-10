@@ -20,6 +20,7 @@ inline constexpr float suspension_stiffness = 500.0f;
 inline constexpr float wheels_damping_compression = 25.0f;
 inline constexpr float wheels_damping_relaxation = 40.0f;
 inline constexpr float max_suspension_travel = 12.0f;
+inline constexpr float axle_rest_height_scale = 100.0f;
 inline constexpr float suspension_subtraction = 0.05f;
 }
 
