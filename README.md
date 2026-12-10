@@ -14,9 +14,9 @@ cmake --build build/cmake
 
 Requires CMake 3.28+, a C++20 compiler, and CUDA; `-DRSC_ENABLE_CUDA=OFF` builds the CPU backend only. Place the `.cmf` collision meshes in `collision_meshes/soccar`, `hoops`, and `dropshot`.
 
-The default build matches upstream built with its default features. `-DRSC_NATIVE_MATH=ON` matches upstream's `native-math` feature instead: integer rotators, the sine table, and the engine's own `acos`, `atan2`, `pow`, `sin`, and `cos`. The two modes produce different results from each other, as they do upstream.
+The default build matches upstream built with its default features, including its engine-style scalar math: integer rotators, the sine table, and the engine's own `acos`, `atan2`, `pow`, `sin`, and `cos`.
 
-`-DRSC_BOX_TRIANGLE_GJK=ON` matches upstream's `box-triangle-gjk` feature: arena triangle contacts of the car box and the car impact poses of bumps and demos use the GJK and EPA pair detector instead of the separating-axis tests. It combines with either math mode. On the GPU these pairs are computed by one lane per arena, so this mode steps more slowly there; the default build is unaffected.
+`-DRSC_BOX_TRIANGLE_GJK=ON` matches upstream's `box-triangle-gjk` feature: arena triangle contacts of the car box and the car impact poses of bumps and demos use the GJK and EPA pair detector instead of the separating-axis tests. On the GPU these pairs are computed by one lane per arena, so this mode steps more slowly there; the default build is unaffected.
 
 ## Usage
 
@@ -66,7 +66,7 @@ Body ids index the arena's body array: the static arena bodies first, then the b
 tools/run_gates.sh
 ```
 
-Needs Rust. Compares every backend against the upstream crate and prints `ALL GATES PASS` or `GATES FAIL`. `--mode native-math` gates the engine-math build against upstream built with `native-math`, `--mode gjk` and `--mode native-math-gjk` gate the GJK build against upstream built with `box-triangle-gjk` alone and together with `native-math`, and `--mode all` gates all four; each mode has its own build directories.
+Needs Rust. Compares every backend against the upstream crate and prints `ALL GATES PASS` or `GATES FAIL`. `--mode gjk` gates the GJK build against upstream built with `box-triangle-gjk`, and `--mode all` gates both; each mode has its own build directories.
 
 ## Performance
 

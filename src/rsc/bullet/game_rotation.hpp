@@ -3,10 +3,8 @@
 #include "rsc/math/lanes.hpp"
 #include "rsc/math/libm.hpp"
 #include "rsc/math/shared.hpp"
-#include "rsc/math/vec.hpp"
-#ifdef RSC_NATIVE_MATH
 #include "rsc/math/ucrt_math.hpp"
-#endif
+#include "rsc/math/vec.hpp"
 
 namespace rsc {
 
@@ -23,8 +21,6 @@ RS_HD Vec3A quat_mul_vec3a(Quat q, Vec3A rhs) {
           (rhs.y * ww_b2 + b.y * rb2) + c.y * w2,
           (rhs.z * ww_b2 + b.z * rb2) + c.z * w2};
 }
-
-#ifdef RSC_NATIVE_MATH
 
 RS_HD float game_sinf(float x) { return sinf_ucrt(x); }
 
@@ -173,101 +169,6 @@ RS_HD Vec3A steered_right_column(Vec3A car_up, Vec3A car_right,
               m.z_axis.z * car_right.z};
 }
 
-#else
-
-RS_HD float game_sinf(float x) { return sinf_glibc(x); }
-
-RS_HD float game_cosf(float x) { return cosf_glibc(x); }
-
-RS_HD float game_atan2f(float y, float x) { return atan2f_glibc(y, x); }
-
-RS_HD float game_acosf(float x) { return acosf_glibc(x); }
-
-RS_HD bool vec3a_is_normalized(Vec3A v) {
-  return abs_f32(v.length_squared() - 1.0f) <= 2e-4f;
-}
-
-RS_HD bool quat_is_normalized(Quat q) {
-  return abs_f32(q.dot4_self() - 1.0f) <= 2e-4f;
-}
-
-RS_HD bool quat_is_finite(Quat q) {
-  return is_finite_f32(q.x) && is_finite_f32(q.y) && is_finite_f32(q.z) &&
-         is_finite_f32(q.w);
-}
-
-RS_HD Quat game_quat_normalize_scalar(Quat q, float min_len_sq) {
-  float len_sq = q.dot4_self();
-  if (len_sq == 0.0f || !(len_sq > min_len_sq)) {
-    return Quat::identity();
-  }
-  return q.normalize();
-}
-
-RS_HD Vec3A basis_column_or_axis(Vec3A column, Vec3A axis) {
-  if (!column.is_finite()) {
-    return axis;
-  }
-  Vec3A unit = column.normalize_or_zero();
-  return unit == Vec3A::zero() ? axis : unit;
-}
-
-RS_HD Quat game_get_rotation_scalar(Vec3A fwd, Vec3A right, Vec3A up) {
-  if (vec3a_is_normalized(fwd) && vec3a_is_normalized(right) &&
-      vec3a_is_normalized(up)) {
-    Quat quat = quat_from_mat3a(Mat3A::from_cols(fwd, right, up));
-    if (quat_is_normalized(quat)) {
-      return quat;
-    }
-    return game_quat_normalize_scalar(quat, 0.0f);
-  }
-  Quat quat = quat_from_mat3a(
-      Mat3A::from_cols(basis_column_or_axis(fwd, {1.0f, 0.0f, 0.0f}),
-                       basis_column_or_axis(right, {0.0f, 1.0f, 0.0f}),
-                       basis_column_or_axis(up, {0.0f, 0.0f, 1.0f})));
-  if (!quat_is_finite(quat)) {
-    return Quat::identity();
-  }
-  return game_quat_normalize_scalar(quat, -1.0f);
-}
-
-RS_HD Quat bullet_quat_from_basis_columns(Vec3A fwd, Vec3A right, Vec3A up) {
-  return game_get_rotation_scalar(fwd, right, up);
-}
-
-RS_HD Mat3A game_set_rotation_scalar_columns(Quat q) {
-  return mat3a_from_quat(q);
-}
-
-RS_HD Quat game_rotation_step(Vec3A ang_vel, float time_step) {
-  float angle = ang_vel.length();
-  if (angle * time_step > k_frac_pi_4) {
-    angle = k_frac_pi_4 / time_step;
-  }
-  float half_angle = (angle * time_step) * 0.5f;
-  float f;
-  if (angle < 0.001f) {
-    f = time_step * 0.5f -
-        (((time_step * time_step) * time_step) * 0.020833334f * angle) * angle;
-  } else {
-    f = game_sinf(half_angle) / angle;
-  }
-  return {ang_vel.x * f, ang_vel.y * f, ang_vel.z * f, game_cosf(half_angle)};
-}
-
-RS_HD Quat game_apply_rotation_step(Quat step, Quat source) {
-  return game_quat_normalize_scalar(step * source, -1.0f);
-}
-
-RS_HD Vec3A steered_right_column(Vec3A car_up, Vec3A car_right,
-                                 float steer_angle) {
-  float half_angle = steer_angle * 0.5f;
-  Vec3A v = car_up.normalize() * game_sinf(half_angle);
-  return quat_mul_vec3a({v.x, v.y, v.z, game_cosf(half_angle)}, car_right);
-}
-
-#endif
-
 RS_HD Quat game_basis_rotation(const Mat3A &basis) {
   return game_get_rotation_scalar(basis.x_axis, basis.y_axis, basis.z_axis);
 }
@@ -288,8 +189,6 @@ RS_HD void game_integrate_orientation_basis_columns(Mat3A &basis,
 }
 
 #ifdef RSC_HOST_LANES
-
-#ifdef RSC_NATIVE_MATH
 
 inline QuatLanes game_basis_rotation_lanes(const BasisLanes &basis,
                                            LaneMask &exact) {
@@ -367,105 +266,6 @@ inline QuatLanes game_apply_rotation_step_lanes(const QuatLanes &step,
        ((step.w * o.w - step.x * o.x) - step.y * o.y) - step.z * o.z},
       -1.0f, exact);
 }
-
-#else
-
-inline LaneMask is_normalized_lanes(FloatLanes len_sq) {
-  return abs(len_sq - FloatLanes::splat(1.0f)) <= FloatLanes::splat(2e-4f);
-}
-
-inline FloatLanes length_squared_lanes(const Vec3Lanes &v) {
-  return (v.x * v.x + v.y * v.y) + v.z * v.z;
-}
-
-inline FloatLanes dot4_lanes(const QuatLanes &q) {
-  return (q.x * q.x + q.z * q.z) + (q.y * q.y + q.w * q.w);
-}
-
-inline QuatLanes game_basis_rotation_lanes(const BasisLanes &basis,
-                                           LaneMask &exact) {
-  FloatLanes m00 = basis.x_axis.x, m01 = basis.x_axis.y, m02 = basis.x_axis.z;
-  FloatLanes m10 = basis.y_axis.x, m11 = basis.y_axis.y, m12 = basis.y_axis.z;
-  FloatLanes m20 = basis.z_axis.x, m21 = basis.z_axis.y, m22 = basis.z_axis.z;
-  FloatLanes zero = FloatLanes::splat(0.0f);
-  FloatLanes one = FloatLanes::splat(1.0f);
-  LaneMask xy_largest = m22 <= zero;
-  FloatLanes diagonal = select(xy_largest, m11 - m00, m11 + m00);
-  FloatLanes base = select(xy_largest, one - m22, one + m22);
-  LaneMask first_largest = diagonal <= zero;
-  FloatLanes four_sq = select(first_largest, base - diagonal, base + diagonal);
-  FloatLanes inv = FloatLanes::splat(0.5f) / sqrt(four_sq);
-  FloatLanes xy_sum = m01 + m10;
-  FloatLanes xz_sum = m02 + m20;
-  FloatLanes yz_sum = m12 + m21;
-  FloatLanes yz_diff = m12 - m21;
-  FloatLanes zx_diff = m20 - m02;
-  FloatLanes xy_diff = m01 - m10;
-  QuatLanes quat{select(xy_largest, select(first_largest, four_sq, xy_sum),
-                        select(first_largest, xz_sum, yz_diff)) *
-                     inv,
-                 select(xy_largest, select(first_largest, xy_sum, four_sq),
-                        select(first_largest, yz_sum, zx_diff)) *
-                     inv,
-                 select(xy_largest, select(first_largest, xz_sum, yz_sum),
-                        select(first_largest, four_sq, xy_diff)) *
-                     inv,
-                 select(xy_largest, select(first_largest, yz_diff, zx_diff),
-                        select(first_largest, xy_diff, four_sq)) *
-                     inv};
-  exact = exact & is_normalized_lanes(length_squared_lanes(basis.x_axis)) &
-          is_normalized_lanes(length_squared_lanes(basis.y_axis)) &
-          is_normalized_lanes(length_squared_lanes(basis.z_axis)) &
-          is_normalized_lanes(dot4_lanes(quat));
-  return quat;
-}
-
-inline QuatLanes game_quat_normalize_lanes(const QuatLanes &q, float min_len_sq,
-                                           LaneMask &exact) {
-  FloatLanes len_sq = dot4_lanes(q);
-  exact = exact &
-          and_not(len_sq == FloatLanes::splat(0.0f),
-                  len_sq > FloatLanes::splat(min_len_sq)) &
-          (len_sq <= FloatLanes::splat(k_f32_max));
-  FloatLanes len = sqrt(len_sq);
-  return {q.x / len, q.y / len, q.z / len, q.w / len};
-}
-
-inline BasisLanes game_rotation_columns_lanes(const QuatLanes &q) {
-  FloatLanes one = FloatLanes::splat(1.0f);
-  FloatLanes x2 = q.x + q.x;
-  FloatLanes y2 = q.y + q.y;
-  FloatLanes z2 = q.z + q.z;
-  FloatLanes xx = q.x * x2;
-  FloatLanes xy = q.x * y2;
-  FloatLanes xz = q.x * z2;
-  FloatLanes yy = q.y * y2;
-  FloatLanes yz = q.y * z2;
-  FloatLanes zz = q.z * z2;
-  FloatLanes wx = q.w * x2;
-  FloatLanes wy = q.w * y2;
-  FloatLanes wz = q.w * z2;
-  return {{one - (yy + zz), xy + wz, xz - wy},
-          {xy - wz, one - (xx + zz), yz + wx},
-          {xz + wy, yz - wx, one - (xx + yy)}};
-}
-
-inline QuatLanes game_apply_rotation_step_lanes(const QuatLanes &a,
-                                                const QuatLanes &b,
-                                                LaneMask &exact) {
-  FloatLanes r0x = a.x * b.w + a.w * b.x;
-  FloatLanes r0y = -(a.x * b.z) + a.w * b.y;
-  FloatLanes r0z = a.x * b.y + a.w * b.z;
-  FloatLanes r0w = -(a.x * b.x) + a.w * b.w;
-  FloatLanes r1x = -(a.z * b.y) + a.y * b.z;
-  FloatLanes r1y = a.z * b.x + a.y * b.w;
-  FloatLanes r1z = a.z * b.w + -(a.y * b.x);
-  FloatLanes r1w = -(a.z * b.z) + -(a.y * b.y);
-  return game_quat_normalize_lanes({r0x + r1x, r0y + r1y, r0z + r1z, r0w + r1w},
-                                   -1.0f, exact);
-}
-
-#endif
 
 inline uint32_t lane_source(uint32_t lane, uint32_t count) {
   return lane < count ? lane : count - 1;

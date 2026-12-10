@@ -420,36 +420,6 @@ RS_HD Mat3A mat3a_from_quat(Quat q) {
                           {xz + wy, yz - wx, 1.0f - (xx + yy)});
 }
 
-RS_HD Quat quat_from_mat3a(const Mat3A &m) {
-  float m00 = m.x_axis.x, m01 = m.x_axis.y, m02 = m.x_axis.z;
-  float m10 = m.y_axis.x, m11 = m.y_axis.y, m12 = m.y_axis.z;
-  float m20 = m.z_axis.x, m21 = m.z_axis.y, m22 = m.z_axis.z;
-  bool xy_largest = m22 <= 0.0f;
-  float diagonal = xy_largest ? m11 - m00 : m11 + m00;
-  float base = xy_largest ? 1.0f - m22 : 1.0f + m22;
-  bool first_largest = diagonal <= 0.0f;
-  float four_sq = first_largest ? base - diagonal : base + diagonal;
-  float inv = 0.5f / sqrt_f32(four_sq);
-  float xy_sum = m01 + m10;
-  float xz_sum = m02 + m20;
-  float yz_sum = m12 + m21;
-  float yz_diff = m12 - m21;
-  float zx_diff = m20 - m02;
-  float xy_diff = m01 - m10;
-  return {(xy_largest ? (first_largest ? four_sq : xy_sum)
-                      : (first_largest ? xz_sum : yz_diff)) *
-              inv,
-          (xy_largest ? (first_largest ? xy_sum : four_sq)
-                      : (first_largest ? yz_sum : zx_diff)) *
-              inv,
-          (xy_largest ? (first_largest ? xz_sum : yz_sum)
-                      : (first_largest ? four_sq : xy_diff)) *
-              inv,
-          (xy_largest ? (first_largest ? yz_diff : zx_diff)
-                      : (first_largest ? xy_diff : four_sq)) *
-              inv};
-}
-
 RS_HD Mat3A mat3a_from_euler_zyx(float a, float b, float c) {
   float si = sinf_glibc(a), ci = cosf_glibc(a);
   float sj = sinf_glibc(b), cj = cosf_glibc(b);

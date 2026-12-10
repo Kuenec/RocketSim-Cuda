@@ -9,7 +9,7 @@ if [ "${1:-}" = "--mode" ]; then
 	shift 2
 fi
 if [ "$modes" = "all" ]; then
-	modes="default native-math gjk native-math-gjk"
+	modes="default gjk"
 fi
 
 gate_mode() {
@@ -19,29 +19,15 @@ gate_mode() {
 	default)
 		suffix=""
 		features=""
-		native_math=OFF
-		box_triangle_gjk=OFF
-		;;
-	native-math)
-		suffix="-native-math"
-		features="native-math"
-		native_math=ON
 		box_triangle_gjk=OFF
 		;;
 	gjk)
 		suffix="-gjk"
 		features="box-triangle-gjk"
-		native_math=OFF
-		box_triangle_gjk=ON
-		;;
-	native-math-gjk)
-		suffix="-native-math-gjk"
-		features="native-math,box-triangle-gjk"
-		native_math=ON
 		box_triangle_gjk=ON
 		;;
 	*)
-		echo "unknown mode: $mode (expected default, native-math, gjk, native-math-gjk or all)" >&2
+		echo "unknown mode: $mode (expected default, gjk or all)" >&2
 		exit 2
 		;;
 	esac
@@ -49,7 +35,6 @@ gate_mode() {
 	target="$root/build/harness-target$suffix"
 
 	cmake -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-		-DRSC_NATIVE_MATH="$native_math" \
 		-DRSC_BOX_TRIANGLE_GJK="$box_triangle_gjk"
 	cmake --build "$build"
 	RSC_LIB_DIR="$build" cargo build --release --locked \

@@ -779,7 +779,6 @@ HostStatic::HostStatic(const MeshLibrary &library, const ArenaSetup &setup)
   build_statics(library);
   build_grid();
   build_pads();
-#ifdef RSC_NATIVE_MATH
   sin_table.resize(k_sin_table_size);
   for (int j = 0; j < k_sin_table_size; ++j) {
     float jf = static_cast<float>(j);
@@ -787,7 +786,6 @@ HostStatic::HostStatic(const MeshLibrary &library, const ArenaSetup &setup)
     sin_table[j] = static_cast<float>(::sin(static_cast<double>(angle)));
   }
   view_.world.sin_table = sin_table.data();
-#endif
   view_.mode = setup_.mode;
 
   ArenaPhysics &a = *template_phys_;

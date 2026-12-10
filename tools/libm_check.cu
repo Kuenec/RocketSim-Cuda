@@ -8,31 +8,24 @@
 
 #include "rsc/math/glibc_atan2_hypot.hpp"
 #include "rsc/math/libm.hpp"
-#ifdef RSC_NATIVE_MATH
 #include "rsc/math/ucrt_math.hpp"
-#endif
 
 namespace {
 
 enum class UnaryFn {
   Sin,
   Cos,
-  Acos,
-#ifdef RSC_NATIVE_MATH
   UcrtSin,
   UcrtCos,
   UcrtAcos,
-#endif
 };
 
 enum class BinaryFn {
   Atan2f,
   Atan2,
   Hypot,
-#ifdef RSC_NATIVE_MATH
   UcrtAtan2f,
   UcrtPowf,
-#endif
 };
 
 RS_HD float port_unary(UnaryFn fn, float x) {
@@ -41,16 +34,12 @@ RS_HD float port_unary(UnaryFn fn, float x) {
     return rsc::sinf_glibc(x);
   case UnaryFn::Cos:
     return rsc::cosf_glibc(x);
-  case UnaryFn::Acos:
-    return rsc::acosf_glibc(x);
-#ifdef RSC_NATIVE_MATH
   case UnaryFn::UcrtSin:
     return rsc::sinf_ucrt(x);
   case UnaryFn::UcrtCos:
     return rsc::cosf_ucrt(x);
   case UnaryFn::UcrtAcos:
     return rsc::ucrt_acosf(x);
-#endif
   }
   return 0.0f;
 }
@@ -65,12 +54,10 @@ RS_HD uint64_t port_binary(BinaryFn fn, float y, float x) {
   case BinaryFn::Hypot:
     return rsc::f64_to_u64(
         rsc::hypot_glibc(static_cast<double>(y), static_cast<double>(x)));
-#ifdef RSC_NATIVE_MATH
   case BinaryFn::UcrtAtan2f:
     return rsc::f32_to_u32(rsc::ucrt_atan2f(y, x));
   case BinaryFn::UcrtPowf:
     return rsc::f32_to_u32(rsc::ucrt_powf(y, x));
-#endif
   }
   return 0;
 }
@@ -118,14 +105,10 @@ uint32_t host_ref_unary(UnaryFn fn, float x) {
     return rsc::f32_to_u32(::sinf(x));
   case UnaryFn::Cos:
     return rsc::f32_to_u32(::cosf(x));
-  case UnaryFn::Acos:
-    return rsc::f32_to_u32(::acosf(x));
-#ifdef RSC_NATIVE_MATH
   case UnaryFn::UcrtSin:
   case UnaryFn::UcrtCos:
   case UnaryFn::UcrtAcos:
     return rsc::f32_to_u32(port_unary(fn, x));
-#endif
   }
   return 0;
 }
@@ -140,11 +123,9 @@ uint64_t host_ref_binary(BinaryFn fn, float y, float x) {
   case BinaryFn::Hypot:
     return rsc::f64_to_u64(
         ::hypot(static_cast<double>(y), static_cast<double>(x)));
-#ifdef RSC_NATIVE_MATH
   case BinaryFn::UcrtAtan2f:
   case BinaryFn::UcrtPowf:
     return port_binary(fn, y, x);
-#endif
   }
   return 0;
 }
@@ -340,18 +321,15 @@ int main(int argc, char **argv) {
   bool pass = true;
   pass &= check_unary(UnaryFn::Sin, "sinf", unary_limit);
   pass &= check_unary(UnaryFn::Cos, "cosf", unary_limit);
-  pass &= check_unary(UnaryFn::Acos, "acosf", unary_limit);
   pass &= check_sincos_consistency(unary_limit);
   pass &= check_binary(BinaryFn::Atan2f, "atan2f", binary_samples, 1);
   pass &= check_binary(BinaryFn::Atan2, "atan2", binary_samples, 2);
   pass &= check_binary(BinaryFn::Hypot, "hypot", binary_samples, 3);
-#ifdef RSC_NATIVE_MATH
   pass &= check_unary(UnaryFn::UcrtSin, "ucrt_sinf", unary_limit);
   pass &= check_unary(UnaryFn::UcrtCos, "ucrt_cosf", unary_limit);
   pass &= check_unary(UnaryFn::UcrtAcos, "ucrt_acosf", unary_limit);
   pass &= check_binary(BinaryFn::UcrtAtan2f, "ucrt_atan2f", binary_samples, 4);
   pass &= check_binary(BinaryFn::UcrtPowf, "ucrt_powf", binary_samples, 5);
-#endif
   std::printf("LIBM %s\n", pass ? "PASS" : "FAIL");
   return pass ? 0 : 1;
 }

@@ -17,8 +17,6 @@ struct QuatAxes {
   Vec3A up;
 };
 
-#ifdef RSC_NATIVE_MATH
-
 inline constexpr int k_sin_table_size = 16384;
 inline constexpr int32_t k_rotator_quarter_turn = 0x4000;
 
@@ -155,38 +153,6 @@ RS_HD Vec3A auto_flip_up(const StaticWorldData &st, Quat q) {
   return rotator_up_axis(st,
                          rotator_from_axes(st, m.x_axis, m.y_axis, m.z_axis));
 }
-
-#else
-
-RS_HD Mat3A spawn_basis(const StaticWorldData &, float yaw, bool orange) {
-  return mat3a_from_euler_zyx(yaw + (orange ? k_pi : 0.0f), 0.0f, 0.0f);
-}
-
-RS_HD Vec3A rotator_forward(const StaticWorldData &, Vec3A forward) {
-  return forward.normalize_or_zero();
-}
-
-RS_HD Vec3A dodge_direction(const StaticWorldData &, Vec3A forward) {
-  Vec3A horizontal = Vec3A{forward.x, forward.y, 0.0f}.normalize_or_zero();
-  if (horizontal == Vec3A::zero()) {
-    float yaw = atan2f_glibc(forward.y, forward.x);
-    return {cosf_glibc(yaw), sinf_glibc(yaw), 0.0f};
-  }
-  return horizontal;
-}
-
-RS_HD QuatAxes quat_axes(Quat q) {
-  Mat3A m = mat3a_from_quat(q);
-  return {m.x_axis, m.y_axis, m.z_axis};
-}
-
-RS_HD Vec3A quat_rotate(Quat q, Vec3A v) { return quat_mul_vec3a(q, v); }
-
-RS_HD Vec3A auto_flip_up(const StaticWorldData &, Quat q) {
-  return quat_mul_vec3a(q, {0.0f, 0.0f, 1.0f});
-}
-
-#endif
 
 RS_HD Vec3A quantize_axis_inputs(Vec3A ctrls) {
   Vec3A upper = Vec3A::splat(128.0f);

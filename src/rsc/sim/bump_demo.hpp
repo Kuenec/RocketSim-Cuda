@@ -23,8 +23,6 @@ RS_HD Vec3A normalize_for_cone(Vec3A v) {
   return v;
 }
 
-#ifdef RSC_NATIVE_MATH
-
 inline constexpr float k_rotator_pi = 3.14159274f;
 
 RS_HD float cone_rotator_sin(int32_t angle) {
@@ -124,99 +122,6 @@ RS_HD Vec3A sweep_angular_velocity(const Mat3A &from, const Mat3A &to) {
   }
   return {axis.x * angle, axis.y * angle, axis.z * angle};
 }
-
-#else
-
-RS_HD QuatAxes body_axes(const CarState &state) {
-  return {state.phys.rot_mat.x_axis, state.phys.rot_mat.y_axis,
-          state.phys.rot_mat.z_axis};
-}
-
-RS_HD float glam_acos_approx(float v) {
-  bool nonnegative = v >= 0.0f;
-  float x = abs_f32(v);
-  float omx = 1.0f - x;
-  if (omx < 0.0f) {
-    omx = 0.0f;
-  }
-  float root = sqrt_f32(omx);
-  float result =
-      ((((((-0.0012624911f * x + 0.00667009f) * x - 0.017088126f) * x +
-          0.03089188f) *
-             x -
-         0.050174303f) *
-            x +
-        0.08897899f) *
-           x -
-       0.2145988f) *
-          x +
-      1.5707963f;
-  result *= root;
-  return nonnegative ? result : k_pi - result;
-}
-
-RS_HD float glam_sin(float v) {
-  float turns = glam_round_ties_even(v * 0.15915494f);
-  float x = v - 6.2831855f * turns;
-  float c = copysign_f32(k_pi, x);
-  float reflected = c - x;
-  x = abs_f32(x) <= 1.5707964f ? x : reflected;
-  float x2 = x * x;
-  float result = -2.3889859e-8f * x2 + 2.7525562e-6f;
-  result = result * x2 + -0.00019840874f;
-  result = result * x2 + 0.008333331f;
-  result = result * x2 + -0.16666667f;
-  result = result * x2 + 1.0f;
-  return result * x;
-}
-
-RS_HD Quat sweep_slerp(Quat start, Quat end, float s) {
-  float dot =
-      (start.x * end.x + start.z * end.z) + (start.y * end.y + start.w * end.w);
-  if (dot < 0.0f) {
-    end = {end.x * -1.0f, end.y * -1.0f, end.z * -1.0f, end.w * -1.0f};
-    dot = -dot;
-  }
-  if (dot > 1.0f - k_f32_epsilon) {
-    float keep = 1.0f - s;
-    return Quat{start.x * keep + end.x * s, start.y * keep + end.y * s,
-                start.z * keep + end.z * s, start.w * keep + end.w * s}
-        .normalize();
-  }
-  float theta = glam_acos_approx(dot);
-  float scale1 = glam_sin(theta * (1.0f - s));
-  float scale2 = glam_sin(theta * s);
-  float theta_sin = glam_sin(theta * 1.0f);
-  return {(end.x * scale2 + start.x * scale1) / theta_sin,
-          (end.y * scale2 + start.y * scale1) / theta_sin,
-          (end.z * scale2 + start.z * scale1) / theta_sin,
-          (end.w * scale2 + start.w * scale1) / theta_sin};
-}
-
-RS_HD Mat3A glam_mat3a_inverse(const Mat3A &m) {
-  Vec3A tmp0 = m.y_axis.cross(m.z_axis);
-  Vec3A tmp1 = m.z_axis.cross(m.x_axis);
-  Vec3A tmp2 = m.x_axis.cross(m.y_axis);
-  Vec3A inv_det = Vec3A::splat(1.0f / m.x_axis.dot(tmp0));
-  return Mat3A::from_cols(tmp0 * inv_det, tmp1 * inv_det, tmp2 * inv_det)
-      .transpose();
-}
-
-RS_HD Vec3A sweep_angular_velocity(const Mat3A &from, const Mat3A &to) {
-  Mat3A relative = glam_mat3a_inverse(from) * to;
-  Quat q = game_quat_normalize_scalar(game_get_rotation_scalar(relative.x_axis,
-                                                               relative.y_axis,
-                                                               relative.z_axis),
-                                      -1.0f);
-  float length = sqrt_f32((q.x * q.x + q.y * q.y) + q.z * q.z);
-  if (length >= 1.0e-8f) {
-    float angle = 2.0f * atan2f_glibc(length, q.w);
-    return Vec3A{q.x / length, q.y / length, q.z / length} * angle;
-  }
-  return Vec3A{1.0f, 0.0f, 0.0f} * 0.0f;
-}
-
-#endif
 
 RS_HD Vec3A forward_axis(const CarState &state) {
   return body_axes(state).forward;

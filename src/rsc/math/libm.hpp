@@ -261,21 +261,6 @@ RS_HD RS_FMA_DISPATCH float atan2f_accurate(float y, float x, uint32_t ax,
   return static_cast<float>(th + tm);
 }
 
-RS_HD double acosf_poly12(double z, const double *c) {
-  double z2 = z * z, z4 = z2 * z2;
-  double c0 = c[0] + z * c[1];
-  double c2 = c[2] + z * c[3];
-  double c4 = c[4] + z * c[5];
-  double c6 = c[6] + z * c[7];
-  double c8 = c[8] + z * c[9];
-  double c10 = c[10] + z * c[11];
-  c0 += c2 * z2;
-  c4 += c6 * z2;
-  c8 += z2 * c10;
-  c0 += z4 * (c4 + z4 * c8);
-  return c0;
-}
-
 }
 
 RS_HD float sinf_glibc(float x) { return detail::sincosf_eval(x, 0); }
@@ -388,80 +373,6 @@ RS_HD float atan2f_glibc(float y, float x) {
     return ((f32_to_u32(rf) >> 1) ? -0x1p-95f : 0x1p-95f) * 0x1p-95f;
   }
   return rf;
-}
-
-RS_HD float acosf_glibc(float x) {
-  static constexpr double c0[12] = {
-      0x1.555555555529cp-3, 0x1.333333337e0ddp-4,  0x1.6db6db3b4465ep-5,
-      0x1.f1c72e13ac306p-6, 0x1.6e89cebe06bc4p-6,  0x1.1c6dcf5289094p-6,
-      0x1.c6dbbcc7c6315p-7, 0x1.8f8dc2615e996p-7,  0x1.a5833b7bf15e8p-8,
-      0x1.43f44ace1665cp-6, -0x1.0fb17df881c73p-6, 0x1.07520c026b2d6p-5};
-  static constexpr double c1[12] = {
-      0x1.6a09e667f3bcbp+0,  0x1.e2b7dddff2db9p-4,   0x1.b27247ab42dbcp-6,
-      0x1.02995cc4e0744p-7,  0x1.5ffb0276ec8eap-9,   0x1.033885a928decp-10,
-      0x1.911f2be23f8c7p-12, 0x1.4c3c55d2437fdp-13,  0x1.af477e1d7b461p-15,
-      0x1.abd6bdff67dcbp-15, -0x1.1717e86d0fa28p-16, 0x1.6ff526de46023p-16};
-  static constexpr double b[16] = {
-      0x1.fffffffd9ccb8p-1,  0x1.5555c94838007p-3,  0x1.32ded4b7c20fap-4,
-      0x1.8566df703309ep-5,  -0x1.980c959bec9a3p-6, 0x1.56fbb04998344p-1,
-      -0x1.403d8e4c49f52p+2, 0x1.b06c3e9f311eap+4,  -0x1.9ea97c4e2c21fp+6,
-      0x1.200b8261cc61bp+8,  -0x1.2274c2799a5c7p+9, 0x1.a558a59cc19d3p+9,
-      -0x1.aca4b6a529ffp+9,  0x1.228744703f813p+9,  -0x1.d7dbb0b322228p+7,
-      0x1.5c2018c0c0105p+5};
-  static constexpr double o[2] = {0, 0x1.921fb54442d18p+1};
-  constexpr double pi2 = 0x1.921fb54442d18p+0;
-  double xs = x;
-  double r;
-  uint32_t t = f32_to_u32(x);
-  uint32_t ax = t << 1;
-  if (ax >= 0x7fu << 24) {
-    if (t == (0x7fu << 23)) {
-      return 0.0f;
-    }
-    if (t == (0x17fu << 23)) {
-      return 0x1.921fb6p+1f + -0x1p-24f;
-    }
-    if (ax > (0xffu << 24)) {
-      return x + x;
-    }
-    float zero = 0.0f;
-    return (zero - zero) / (zero - zero);
-  }
-  if (ax < 0x7ec2a1dcu) {
-    if (ax <= 0x40000000u) {
-      return static_cast<float>(pi2);
-    }
-    double z = xs;
-    double z2 = z * z;
-    double z4 = z2 * z2;
-    double z8 = z4 * z4;
-    double z16 = z8 * z8;
-    r = z * ((((b[0] + z2 * b[1]) + z4 * (b[2] + z2 * b[3])) +
-              z8 * ((b[4] + z2 * b[5]) + z4 * (b[6] + z2 * b[7]))) +
-             z16 * (((b[8] + z2 * b[9]) + z4 * (b[10] + z2 * b[11])) +
-                    z8 * ((b[12] + z2 * b[13]) + z4 * (b[14] + z2 * b[15]))));
-    float ub = static_cast<float>(0x1.921fb54574191p+0 - r);
-    float lb = static_cast<float>(0x1.921fb543118ap+0 - r);
-    if (ub == lb) {
-      return ub;
-    }
-  }
-  if (ax < (0x7eu << 24)) {
-    if (t == 0x328885a3u) {
-      return 0x1.921fb6p+0f + 0x1p-25f;
-    }
-    if (t == 0x39826222u) {
-      return 0x1.920f6ap+0f + 0x1p-25f;
-    }
-    double x2 = xs * xs;
-    r = (pi2 - xs) - (xs * x2) * detail::acosf_poly12(x2, c0);
-  } else {
-    double bx = abs_f64(xs);
-    double z = 1.0 - bx;
-    double s = copysign_f64(sqrt_f64(z), xs);
-    r = o[t >> 31] + s * detail::acosf_poly12(z, c1);
-  }
-  return static_cast<float>(r);
 }
 
 }
