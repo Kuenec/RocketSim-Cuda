@@ -18,6 +18,7 @@ inline constexpr int k_max_edges = 2 * k_max_handles + 2;
 inline constexpr int k_max_pairs = 256;
 inline constexpr int k_max_manifolds = 128;
 inline constexpr int k_max_hull_points = 40;
+inline constexpr int k_max_static_planes = 6;
 
 enum ErrorFlag : uint32_t {
   k_error_pairs_overflow = 1u << 0,
@@ -63,8 +64,19 @@ struct BroadphasePair {
   uint16_t proxy1;
 };
 
+inline constexpr uint8_t k_plane_bounds_all_axes = 3;
+
+struct PlaneBounds {
+  uint16_t handle;
+  uint16_t min[3];
+  uint16_t max[3];
+  uint8_t axis;
+};
+
 struct StaticWorldData {
   uint32_t num_static_bodies;
+  uint32_t num_planes;
+  PlaneBounds planes[k_max_static_planes];
   const RigidBody *static_bodies;
   const BroadphaseProxy *static_proxies;
   const MeshView *meshes;

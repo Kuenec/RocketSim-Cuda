@@ -526,59 +526,95 @@ RS_HD void dispatch_compute_jobs(const World &w, Callback &callback,
 enum class PlanSource : uint8_t { Precomputed, Inline };
 
 template <typename Callback>
-RS_HD void dispatch_apply_pairs(World &w, Callback &callback, uint32_t num_jobs,
-                                PlanSource source) {
+RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
+                         uint32_t num_jobs, PlanSource source,
+                         uint32_t &next_job) {
   const PairPlan *plans = callback.pair_plans();
   const GateJob *jobs = callback.gate_jobs();
+  if (source == PlanSource::Precomputed && plans[i] == PairPlan::Skip) {
+    return;
+  }
+  BroadphasePair pair = w.a->pairs[i];
+  const BroadphaseProxy &proxy0 = w.proxy(pair.proxy0);
+  const BroadphaseProxy &proxy1 = w.proxy(pair.proxy1);
+  uint32_t rb0_idx = proxy0.client_obj_idx;
+  uint32_t rb1_idx = proxy1.client_obj_idx;
+  PairSetup setup = source == PlanSource::Inline
+                        ? plan_pair(w, proxy0, proxy1)
+                        : PairSetup{plans[i], -1, Affine3A::identity()};
+  switch (setup.plan) {
+  case PairPlan::Skip:
+    break;
+  case PairPlan::Release:
+    dispatcher_release_manifold(w, rb0_idx, rb1_idx);
+    break;
+  case PairPlan::MeshConvex:
+    mesh_convex_pair(w, rb0_idx, rb1_idx, callback);
+    break;
+  case PairPlan::Gate: {
+    if (next_job < num_jobs && jobs[next_job].pair == i) {
+      uint32_t j = next_job++;
+      if (jobs[j].computed) {
+        callback.replay_job(j);
+        finish_pair(w, rb0_idx, rb1_idx, jobs[j].has_fresh, jobs[j].fresh,
+                    callback);
+        break;
+      }
+    }
+    if (source == PlanSource::Precomputed) {
+      setup = plan_pair(w, proxy0, proxy1);
+    }
+    PersistentManifold fresh;
+    bool has_fresh =
+        gate_narrowphase(w, proxy0, proxy1, setup, callback, fresh);
+    finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
+    break;
+  }
+  case PairPlan::Inner: {
+    PersistentManifold fresh;
+    bool has_fresh = process_collision_inner(w, w.body(rb0_idx),
+                                             w.body(rb1_idx), callback, fresh);
+    finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
+    break;
+  }
+  }
+}
+
+RS_HD uint32_t ball_pair_static_body(const World &w, uint32_t pair_idx,
+                                     uint32_t ball_idx) {
+  BroadphasePair pair = w.a->pairs[pair_idx];
+  uint32_t rb0_idx = w.proxy(pair.proxy0).client_obj_idx;
+  uint32_t rb1_idx = w.proxy(pair.proxy1).client_obj_idx;
+  return rb0_idx == ball_idx ? rb1_idx : rb0_idx;
+}
+
+template <typename Callback>
+RS_HD void dispatch_apply_pairs(World &w, Callback &callback, uint32_t num_jobs,
+                                PlanSource source) {
   uint32_t next_job = 0;
-  for (uint32_t i = 0; i < w.a->num_pairs; ++i) {
-    if (source == PlanSource::Precomputed && plans[i] == PairPlan::Skip) {
-      continue;
+  uint32_t num_pairs = w.a->num_pairs;
+  bool ball_alone = w.a->num_dyn_bodies == 1 &&
+                    w.a->dyn_bodies[0].user_idx == UserInfoType::Ball;
+  if (!ball_alone || num_pairs <= 1) {
+    for (uint32_t i = 0; i < num_pairs; ++i) {
+      dispatch_pair(w, callback, i, num_jobs, source, next_job);
     }
-    BroadphasePair pair = w.a->pairs[i];
-    const BroadphaseProxy &proxy0 = w.proxy(pair.proxy0);
-    const BroadphaseProxy &proxy1 = w.proxy(pair.proxy1);
-    uint32_t rb0_idx = proxy0.client_obj_idx;
-    uint32_t rb1_idx = proxy1.client_obj_idx;
-    PairSetup setup = source == PlanSource::Inline
-                          ? plan_pair(w, proxy0, proxy1)
-                          : PairSetup{plans[i], -1, Affine3A::identity()};
-    switch (setup.plan) {
-    case PairPlan::Skip:
-      break;
-    case PairPlan::Release:
-      dispatcher_release_manifold(w, rb0_idx, rb1_idx);
-      break;
-    case PairPlan::MeshConvex:
-      mesh_convex_pair(w, rb0_idx, rb1_idx, callback);
-      break;
-    case PairPlan::Gate: {
-      if (next_job < num_jobs && jobs[next_job].pair == i) {
-        uint32_t j = next_job++;
-        if (jobs[j].computed) {
-          callback.replay_job(j);
-          finish_pair(w, rb0_idx, rb1_idx, jobs[j].has_fresh, jobs[j].fresh,
-                      callback);
-          break;
-        }
+    return;
+  }
+  uint32_t ball_idx = w.a->dyn_bodies[0].world_array_idx;
+  uint32_t previous = 0;
+  for (uint32_t k = 0; k < num_pairs; ++k) {
+    uint32_t next = 0;
+    uint32_t next_body = UINT32_MAX;
+    for (uint32_t i = 0; i < num_pairs; ++i) {
+      uint32_t body = ball_pair_static_body(w, i, ball_idx);
+      if ((k == 0 || body > previous) && body < next_body) {
+        next = i;
+        next_body = body;
       }
-      if (source == PlanSource::Precomputed) {
-        setup = plan_pair(w, proxy0, proxy1);
-      }
-      PersistentManifold fresh;
-      bool has_fresh =
-          gate_narrowphase(w, proxy0, proxy1, setup, callback, fresh);
-      finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
-      break;
     }
-    case PairPlan::Inner: {
-      PersistentManifold fresh;
-      bool has_fresh = process_collision_inner(
-          w, w.body(rb0_idx), w.body(rb1_idx), callback, fresh);
-      finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
-      break;
-    }
-    }
+    dispatch_pair(w, callback, next, num_jobs, source, next_job);
+    previous = next_body;
   }
 }
 
@@ -601,6 +637,7 @@ RS_HDI void collision_apply_aabbs(World &w, const Aabb *aabbs) {
     sweep_set_aabb(w, handle, aabbs[i].min, aabbs[i].max);
     grid_update_dynamic(w, handle, aabbs[i].min);
   }
+  sweep_reconcile_plane_pairs(w);
 }
 
 RS_HD void collision_update_aabbs(World &w) {
@@ -611,6 +648,7 @@ RS_HD void collision_update_aabbs(World &w) {
     sweep_set_aabb(w, handle, aabb.min, aabb.max);
     grid_update_dynamic(w, handle, aabb.min);
   }
+  sweep_reconcile_plane_pairs(w);
 }
 
 }

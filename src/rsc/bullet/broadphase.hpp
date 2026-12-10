@@ -91,6 +91,72 @@ RS_HD void pair_cache_remove(World &w, uint16_t handle_a, uint16_t handle_b) {
                               w.proxy(removed.proxy1).client_obj_idx);
 }
 
+RS_HD void pair_cache_remove_stable(World &w, uint32_t index) {
+  ArenaPhysics &a = *w.a;
+  BroadphasePair removed = a.pairs[index];
+  for (uint32_t i = index + 1; i < a.num_pairs; ++i) {
+    a.pairs[i - 1] = a.pairs[i];
+  }
+  a.num_pairs -= 1;
+  dispatcher_release_manifold(w, w.proxy(removed.proxy0).client_obj_idx,
+                              w.proxy(removed.proxy1).client_obj_idx);
+}
+
+RS_HD bool plane_bounds_overlap(const PlaneBounds &plane, const uint16_t *min,
+                                const uint16_t *max) {
+  if (plane.axis < k_plane_bounds_all_axes) {
+    int axis = plane.axis;
+    return min[axis] <= plane.max[axis] && plane.min[axis] <= max[axis];
+  }
+  return min[0] <= plane.max[0] && plane.min[0] <= max[0] &&
+         min[1] <= plane.max[1] && plane.min[1] <= max[1] &&
+         min[2] <= plane.max[2] && plane.min[2] <= max[2];
+}
+
+RS_HD void sweep_reconcile_plane_pairs(World &w) {
+  const StaticWorldData &s = *w.s;
+  if (s.num_planes == 0) {
+    return;
+  }
+  ArenaPhysics &a = *w.a;
+  uint8_t present[k_max_dyn_bodies] = {};
+  for (uint32_t i = 0; i < a.num_pairs; ++i) {
+    BroadphasePair pair = a.pairs[i];
+    if (pair.proxy0 > s.num_static_bodies ||
+        pair.proxy1 <= s.num_static_bodies) {
+      continue;
+    }
+    for (uint32_t p = 0; p < s.num_planes; ++p) {
+      if (s.planes[p].handle == pair.proxy0) {
+        present[pair.proxy1 - s.num_static_bodies - 1] |=
+            static_cast<uint8_t>(1u << p);
+      }
+    }
+  }
+  for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {
+    uint16_t handle = static_cast<uint16_t>(a.dyn_bodies[i].broadphase_handle);
+    const HandleEdges &edges = a.handle_edges[handle];
+    uint16_t min[3];
+    uint16_t max[3];
+    for (int axis = 0; axis < 3; ++axis) {
+      min[axis] = a.edges[axis][edges.min[axis]].pos;
+      max[axis] = a.edges[axis][edges.max[axis]].pos;
+    }
+    uint8_t held = present[handle - s.num_static_bodies - 1];
+    for (uint32_t p = 0; p < s.num_planes; ++p) {
+      const PlaneBounds &plane = s.planes[p];
+      bool overlap = plane_bounds_overlap(plane, min, max);
+      bool has_pair = (held >> p) & 1u;
+      if (overlap && !has_pair) {
+        pair_cache_add(w, handle, plane.handle);
+      } else if (!overlap && has_pair) {
+        pair_cache_remove_stable(
+            w, static_cast<uint32_t>(find_pair(a, plane.handle, handle)));
+      }
+    }
+  }
+}
+
 RS_HD bool sweep_test_overlap_2d(const ArenaPhysics &a, uint16_t ha,
                                  uint16_t hb, int axis) {
   int axis1 = (1 << axis) & 3;

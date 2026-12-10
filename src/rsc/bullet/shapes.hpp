@@ -135,10 +135,13 @@ struct StaticPlaneShape {
   Aabb aabb_cache;
 
   RS_HD Aabb get_aabb(const Affine3A &t) const {
+    return get_aabb_with_offset(t, 0.2f);
+  }
+
+  RS_HD Aabb get_aabb_with_offset(const Affine3A &t, float offset) const {
     Vec3A min = Vec3A::splat(k_f32_min);
     Vec3A max = Vec3A::splat(k_f32_max);
     if (is_single_axis) {
-      constexpr float offset = 0.2f;
       min[single_axis_idx] = t.translation[single_axis_idx] - offset;
       max[single_axis_idx] = t.translation[single_axis_idx] + offset;
       if (single_axis_backwards) {

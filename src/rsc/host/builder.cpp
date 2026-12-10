@@ -957,6 +957,31 @@ void HostStatic::build_statics(const MeshLibrary &library) {
   }
   StaticWorldData &sw = view_.world;
   sw.num_static_bodies = static_cast<uint32_t>(static_bodies.size());
+  sw.num_planes = 0;
+  for (const RigidBody &rb : static_bodies) {
+    if (rb.shape.kind != ShapeKind::StaticPlane) {
+      continue;
+    }
+    if (sw.num_planes >= static_cast<uint32_t>(k_max_static_planes)) {
+      throw std::runtime_error("too many static planes for the arena");
+    }
+    Aabb exact = rb.shape.plane.get_aabb_with_offset(rb.world_trans, 0.0f);
+    PlaneBounds &bounds = sw.planes[sw.num_planes++];
+    bounds.handle = static_cast<uint16_t>(rb.broadphase_handle);
+    sweep_quantize_point(exact.min, 0, bounds.min);
+    sweep_quantize_point(exact.max, 1, bounds.max);
+    int finite_axes = 0;
+    bounds.axis = k_plane_bounds_all_axes;
+    for (uint8_t i = 0; i < 3; ++i) {
+      if (exact.min[i] != k_f32_min || exact.max[i] != k_f32_max) {
+        ++finite_axes;
+        bounds.axis = i;
+      }
+    }
+    if (finite_axes != 1) {
+      bounds.axis = k_plane_bounds_all_axes;
+    }
+  }
   sw.static_bodies = static_bodies.data();
   sw.static_proxies = static_proxies.data();
   sw.meshes = mesh_views.data();
