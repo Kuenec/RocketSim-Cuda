@@ -256,6 +256,19 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
     ];
     out.push(batch);
 
+    let mut pad_sweeps = base(
+        "soccar_1v1_pad_sweeps".into(),
+        GameMode::Soccar,
+        team_layout(1, 1, 0),
+    );
+    pad_sweeps.arenas = 4;
+    pad_sweeps.ticks = 600;
+    pad_sweeps.controls = ControlSource::Idle;
+    pad_sweeps.compare_every = 1;
+    pad_sweeps.seed = 11;
+    pad_sweeps.actions = vec![(5, Action::PadApproach), (9, Action::PadKick)];
+    out.push(pad_sweeps);
+
     for (arenas, seed) in [(512usize, 6u64), (1024, 5), (2048, 3), (4096, 4), (8192, 7)] {
         let mut wide = base(
             format!("soccar_1v1_batch{arenas}"),

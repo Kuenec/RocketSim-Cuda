@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use rocketsim::consts::boost_pads::CYL_RAD_SMALL;
 use rocketsim::physics::{BodyState, ContactManifold, ContactPoint, StateError};
 use rocketsim::{
     Arena, ArenaConfig, ArenaEvent, ArenaState, BallRotationMode, BallState, BoostPadState,
@@ -123,6 +124,8 @@ pub enum Action {
     CarOnCarInertiaImport,
     JumpFlags(CarStatePath),
     ReseedCars,
+    PadApproach,
+    PadKick,
     CarsOnSideWalls,
     CarsIntoGoalBacks,
     CarOps,
@@ -1490,6 +1493,47 @@ fn apply_action(
                     arena.seed_car_state(c, up);
                     ours.set_car_state_full(i as u32, c as u32, our_state)?;
                 }
+            }
+        }
+        Action::PadApproach => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let small: Vec<Vec3A> = (0..arena.num_boost_pads())
+                    .map(|p| *arena.get_boost_pad_config(p))
+                    .filter(|cfg| !cfg.is_big)
+                    .map(|cfg| cfg.pos)
+                    .collect();
+                let first = rng.below(small.len() as u64) as usize;
+                let second = (first + 1 + rng.below(small.len() as u64 - 1) as usize) % small.len();
+                let placements = [
+                    (small[first], CYL_RAD_SMALL - 40.0, -150.0),
+                    (small[second], CYL_RAD_SMALL + 3.0, 0.0),
+                ];
+                for (c, (pad, offset, speed)) in placements.into_iter().enumerate() {
+                    let rot_mat = Mat3A::from_rotation_z(
+                        rng.range(-std::f32::consts::PI, std::f32::consts::PI),
+                    );
+                    let out = rot_mat.x_axis;
+                    let phys = PhysState {
+                        pos: Vec3A::new(pad.x + out.x * offset, pad.y + out.y * offset, 17.0),
+                        rot_mat,
+                        vel: out * speed,
+                        ang_vel: Vec3A::ZERO,
+                    };
+                    let core = CarCore::grounded(phys, 0.0);
+                    arena.place_car(c, core);
+                    ours.set_car_state(i as u32, c as u32, &ffi_core(&core))?;
+                }
+            }
+        }
+        Action::PadKick => {
+            for (i, arena) in upstream.iter_mut().enumerate() {
+                let mut up = *arena.get_car_state(1);
+                let mut our = ours.snapshot(i as u32)?.cars[1];
+                let vel = up.phys.rot_mat.x_axis * 1200.0;
+                up.phys.vel = vel;
+                our.phys.vel = to_ffi_vec(vel);
+                arena.seed_car_state(1, up);
+                ours.set_car_state_full(i as u32, 1, &our)?;
             }
         }
         Action::CarOnCarInertiaImport => {
