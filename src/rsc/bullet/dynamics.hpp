@@ -576,7 +576,8 @@ RS_HD void dynamics_predict_bodies(ArenaPhysics &a, float time_step) {
     body.interp_world_trans.translation = body.world_trans.translation;
     integrate_trans_no_rot(body.interp_world_trans.translation, body.lin_vel,
                            time_step);
-    if (body.collision_flags & k_flag_no_angular_motion) {
+    if (body.collision_flags &
+        (k_flag_no_angular_motion | k_flag_lock_rotation)) {
       body.interp_world_trans.matrix3 = body.world_trans.matrix3;
       continue;
     }

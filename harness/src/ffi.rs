@@ -387,6 +387,7 @@ pub struct RscBatchDesc {
     pub game_mode: u8,
     pub mem_weight_mode: u8,
     pub no_ball_rot: bool,
+    pub ball_rotation: u8,
     pub min_pos: Vec3,
     pub max_pos: Vec3,
     pub max_aabb_len: f32,
@@ -827,6 +828,8 @@ pub fn car_body_config(body: u8) -> Result<CarBodyConfig, String> {
 pub struct BatchDesc {
     pub backend: u8,
     pub game_mode: u8,
+    pub no_ball_rot: bool,
+    pub ball_rotation: u8,
     pub mutators: MutatorConfig,
     pub cars: Vec<CarSpec>,
     pub rng_seeds: Vec<u64>,
@@ -876,7 +879,8 @@ impl Batch {
             backend: desc.backend,
             game_mode: desc.game_mode,
             mem_weight_mode: 1,
-            no_ball_rot: false,
+            no_ball_rot: desc.no_ball_rot,
+            ball_rotation: desc.ball_rotation,
             min_pos: Vec3 {
                 x: -5600.0,
                 y: -6000.0,

@@ -1185,8 +1185,12 @@ void create_arena(const HostStatic &st, const MutatorConfig &mutators,
   body.user_idx = UserInfoType::Ball;
   body.collision_flags |= k_flag_can_sleep;
   body.collision_flags |= k_flag_custom_material_callback;
-  if (st.setup().no_ball_rot && body.shape.kind == ShapeKind::Sphere) {
-    body.collision_flags |= k_flag_no_angular_motion;
+  if (body.shape.kind == ShapeKind::Sphere) {
+    if (st.setup().no_ball_rot) {
+      body.collision_flags |= k_flag_no_angular_motion;
+    } else if (st.setup().ball_rotation == BallRotationMode::Locked) {
+      body.collision_flags |= k_flag_lock_rotation;
+    }
   }
   World w = arena_world(st.view(), a);
   a.ball.rigid_body_idx = world_add_dynamic_body(

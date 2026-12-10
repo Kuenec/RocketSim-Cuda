@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use rocketsim::physics::{BodyState, ContactManifold, ContactPoint, StateError};
 use rocketsim::{
-    Arena, ArenaConfig, ArenaEvent, ArenaState, BallState, BoostPadState, CarBodyConfig,
-    CarControls, CarCore, DemoMode, GameMode, Mat3A, MutatorConfig, PhysState, Team,
+    Arena, ArenaConfig, ArenaEvent, ArenaState, BallRotationMode, BallState, BoostPadState,
+    CarBodyConfig, CarControls, CarCore, DemoMode, GameMode, Mat3A, MutatorConfig, PhysState, Team,
     TileDamageState, TileStates, Vec3A,
 };
 use serde::Serialize;
@@ -132,6 +132,8 @@ pub struct Scenario {
     pub actions: Vec<(u32, Action)>,
     pub seed: u64,
     pub physics_access: bool,
+    pub no_ball_rot: bool,
+    pub ball_rotation: BallRotationMode,
 }
 
 #[derive(Clone, Copy)]
@@ -678,6 +680,8 @@ fn batch_desc(
     Ok(ffi::BatchDesc {
         backend: backend.code(),
         game_mode: mode_code(scenario.game_mode),
+        no_ball_rot: scenario.no_ball_rot,
+        ball_rotation: scenario.ball_rotation as u8,
         mutators: to_ffi_mutators(&mutators),
         cars,
         rng_seeds: seeds.to_vec(),
@@ -706,6 +710,8 @@ pub fn run(
         .map(|&seed| {
             let config = ArenaConfig::new(mode)
                 .with_mutators(mutators)
+                .with_no_ball_rot(scenario.no_ball_rot)
+                .with_ball_rotation(scenario.ball_rotation)
                 .with_rng_seed(seed);
             let mut arena = Arena::new_with_config(config);
             for (index, &(team, body)) in scenario.cars.iter().enumerate() {

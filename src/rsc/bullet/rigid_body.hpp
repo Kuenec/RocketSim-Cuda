@@ -26,6 +26,7 @@ enum CollisionFlag : uint8_t {
   k_flag_no_world_gravity = 1 << 4,
   k_flag_no_angular_motion = 1 << 5,
   k_flag_identity_transform = 1 << 6,
+  k_flag_lock_rotation = 1 << 7,
 };
 
 enum class UserInfoType : uint8_t { None, Car, Ball, DropshotTile };
@@ -314,7 +315,7 @@ struct RigidBody {
                                                    Quat &quat) {
     Affine3A trans = world_trans;
     quat = world_quat;
-    if (collision_flags & k_flag_no_angular_motion) {
+    if (collision_flags & (k_flag_no_angular_motion | k_flag_lock_rotation)) {
       integrate_trans_no_rot(trans.translation, lin_vel, time_step);
     } else {
       integrate_trans(trans, quat, basis_rotation(), lin_vel, ang_vel,

@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
-use rocketsim::{CarControls, DemoMode, GameMode, Team};
+use rocketsim::{BallRotationMode, CarControls, DemoMode, GameMode, Team};
 use rocketsim_test::rlpr::Recording;
 
 use scenario::{Action, Backend, ControlSource, MutatorChange, Scenario};
@@ -203,6 +203,8 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
         actions: Vec::new(),
         seed: 1,
         physics_access: false,
+        no_ball_rot: false,
+        ball_rotation: BallRotationMode::Simulated,
     };
 
     let mut long = base(
@@ -493,6 +495,40 @@ fn scenarios(quick: bool, recordings: &[(String, Arc<Vec<Vec<CarControls>>>)]) -
             (scale(2400), Action::KickoffSeeded),
         ];
         out.push(physics);
+    }
+
+    for (no_ball_rot, label) in [(false, "locked"), (true, "no_rot_over_locked")] {
+        for (mode, cars) in [
+            (GameMode::Soccar, team_layout(2, 2, 0)),
+            (GameMode::Snowday, team_layout(1, 1, 0)),
+        ] {
+            let mut rotation = base(
+                format!("{}_ball_rotation_{label}", mode_name(mode)),
+                mode,
+                cars,
+            );
+            rotation.arenas = 8;
+            rotation.ticks = scale(3000);
+            rotation.seed = 440;
+            rotation.physics_access = true;
+            rotation.no_ball_rot = no_ball_rot;
+            rotation.ball_rotation = BallRotationMode::Locked;
+            rotation.actions = vec![
+                (scale(100), Action::RandomBall),
+                (scale(400), Action::BallIntoGoal),
+                (scale(700), Action::RandomBall),
+                (scale(1000), Action::BallSleep),
+                (scale(1200), Action::BallNudge),
+                (scale(1500), Action::RandomBall),
+                (scale(1700), Action::SnapshotRoundTrip),
+                (scale(1900), Action::CloneArena),
+                (scale(2100), Action::RandomBall),
+                (scale(2300), Action::BallWake),
+                (scale(2500), Action::KickoffSeeded),
+                (scale(2700), Action::RandomBall),
+            ];
+            out.push(rotation);
+        }
     }
     out
 }

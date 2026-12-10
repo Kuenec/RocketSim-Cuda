@@ -160,6 +160,8 @@ pub fn run(
                 &ffi::BatchDesc {
                     backend: backend.code(),
                     game_mode: mode_code(mode),
+                    no_ball_rot: false,
+                    ball_rotation: 0,
                     mutators: to_ffi_mutators(&mutators),
                     cars,
                     rng_seeds: (0..arenas as u64).map(arena_seed).collect(),

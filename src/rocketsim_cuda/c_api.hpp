@@ -16,6 +16,7 @@ struct RscBatchDesc {
   uint8_t game_mode;
   uint8_t mem_weight_mode;
   bool no_ball_rot;
+  uint8_t ball_rotation;
   rocketsim_cuda::Vec3 min_pos;
   rocketsim_cuda::Vec3 max_pos;
   float max_aabb_len;

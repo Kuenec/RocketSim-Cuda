@@ -74,6 +74,9 @@ RS_HD void ball_set_state(Ball &ball, RigidBody &rb, const BallState &state) {
 RS_HD void ball_pre_tick_update(Ball &ball, RigidBody &rb, GameMode mode) {
   using namespace consts;
   BallState &s = ball.state;
+  if (rb.collision_flags & k_flag_lock_rotation) {
+    s.phys.rot_mat = rb.world_trans.matrix3;
+  }
   if (mode == GameMode::Heatseeker) {
     if (s.hs_info.y_target_dir == 0) {
       return;
@@ -127,12 +130,16 @@ RS_HD void ball_pre_tick_update(Ball &ball, RigidBody &rb, GameMode mode) {
   }
 }
 
-RS_HD void ball_finish_physics_tick(Ball &ball, const RigidBody &rb) {
+RS_HD void ball_finish_physics_tick(Ball &ball, RigidBody &rb) {
   using namespace consts;
   ball.state.phys.vel = rb.lin_vel * bt_to_uu;
   ball.state.phys.ang_vel = rb.ang_vel;
   ball.state.phys.pos = rb.world_trans.translation * bt_to_uu;
-  ball.state.phys.rot_mat = rb.world_trans.matrix3;
+  if (rb.collision_flags & k_flag_lock_rotation) {
+    rb.set_world_trans({ball.state.phys.rot_mat, rb.world_trans.translation});
+  } else {
+    ball.state.phys.rot_mat = rb.world_trans.matrix3;
+  }
   ball.state.activation_state = rb.activation;
   ball.state.deactivation_time = rb.deactivation_time;
   ball.state.tick_count_since_kickoff += 1;

@@ -27,6 +27,8 @@ enum class DemoMode : uint8_t { Normal, OnContact, Disabled };
 
 enum class MemWeightMode : uint8_t { Heavy, Balanced, Light };
 
+enum class BallRotationMode : uint8_t { Simulated, Locked };
+
 enum class UserInfoType : uint8_t { None, Car, Ball, DropshotTile };
 
 enum class CarBody : uint8_t {
@@ -456,6 +458,7 @@ struct BatchConfig {
   Vec3 max_pos{5600.0f, 6000.0f, 2200.0f};
   float max_aabb_len = 370.0f;
   bool no_ball_rot = false;
+  BallRotationMode ball_rotation = BallRotationMode::Simulated;
   std::optional<std::vector<BoostPadConfig>> custom_boost_pads;
   MutatorConfig mutators;
   std::vector<CarSpec> cars;

@@ -85,6 +85,7 @@ RscBatch *rsc_batch_create(const RscMeshSet *meshes, const RscBatchDesc *desc) {
     config.max_pos = desc->max_pos;
     config.max_aabb_len = desc->max_aabb_len;
     config.no_ball_rot = desc->no_ball_rot;
+    config.ball_rotation = static_cast<BallRotationMode>(desc->ball_rotation);
     config.cpu_threads = desc->cpu_threads;
     config.hybrid_cpu_arenas = desc->hybrid_cpu_arenas;
     config.mutators = desc->mutators;

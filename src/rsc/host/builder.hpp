@@ -12,6 +12,8 @@ namespace rsc {
 
 enum class MemWeightMode : uint8_t { Heavy, Balanced, Light };
 
+enum class BallRotationMode : uint8_t { Simulated, Locked };
+
 struct CollisionMeshFile {
   std::vector<uint32_t> indices;
   std::vector<Vec3A> vertices;
@@ -58,6 +60,7 @@ struct ArenaSetup {
   Vec3A max_pos{5600.0f, 6000.0f, 2200.0f};
   float max_aabb_len = 370.0f;
   bool no_ball_rot = false;
+  BallRotationMode ball_rotation = BallRotationMode::Simulated;
   bool has_custom_pads = false;
   std::vector<BoostPadConfig> custom_pads;
 };
