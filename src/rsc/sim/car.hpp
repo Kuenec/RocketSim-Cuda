@@ -485,7 +485,7 @@ RS_HD void car_set_state(Car &car, RigidBody &rb, const CarState &state) {
   car.has_seeded_world_wheels = false;
   CarCache &cache = car.state.cache;
   cache.jump_inactive =
-      state.is_jumping || state.has_jumped
+      state.has_jumped && !state.is_jumping
           ? static_cast<float>(state.jump_ticks) * consts::tick_time
           : 0.0f;
   cache.jump_blocked = state.has_jumped;
