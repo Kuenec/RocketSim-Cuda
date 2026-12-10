@@ -156,6 +156,12 @@ RS_HDN bool convex_convex(const World &w, const BodyWrapper &a,
   return true;
 }
 
+enum class ContactOutcome : uint8_t { Points, ReserveSlot, NoSlot };
+
+RS_HDI ContactOutcome points_or_slot(bool has_points) {
+  return has_points ? ContactOutcome::Points : ContactOutcome::ReserveSlot;
+}
+
 struct BallCarGjkContact {
   Vec3A normal;
   Vec3A point_on_ball;
@@ -259,15 +265,17 @@ RS_HD void sphere_penetration(Vec3A box_extents, Vec3A sphere_from_local,
 }
 
 template <typename Callback>
-RS_HDN bool sphere_obb(const RigidBody &sphere_obj, const SphereShape &sphere,
-                      const RigidBody &obb_obj, const CompoundShape &obb,
-                      Callback &callback, PersistentManifold &out) {
+RS_HDN ContactOutcome sphere_obb(const RigidBody &sphere_obj,
+                                 const SphereShape &sphere,
+                                 const RigidBody &obb_obj,
+                                 const CompoundShape &obb, Callback &callback,
+                                 PersistentManifold &out) {
   const Affine3A &sphere_trans = sphere_obj.world_trans;
   Aabb aabb1 = sphere.get_aabb(sphere_trans.translation);
   const Affine3A &org_trans = obb_obj.world_trans;
   Aabb aabb2 = obb.get_aabb(org_trans);
   if (!aabb1.intersects(aabb2)) {
-    return false;
+    return ContactOutcome::NoSlot;
   }
   Affine3A child_world = org_trans * obb.child_trans;
   Vec3A box_extents = obb.child_shape.half_extents;
@@ -281,7 +289,10 @@ RS_HDN bool sphere_obb(const RigidBody &sphere_obj, const SphereShape &sphere,
   float intersection_dist = radius + box_margin;
   float contact_dist = intersection_dist + m.contact_breaking_threshold;
   if (dist_sq > contact_dist * contact_dist) {
-    return false;
+    return delta.abs().max_element() <=
+                   intersection_dist + k_sphere_radius_margin
+               ? ContactOutcome::ReserveSlot
+               : ContactOutcome::NoSlot;
   }
   BallCarGjkContact contact;
   if (!ball_car_gjk_contact(obb.child_shape, child_world, sphere, sphere_trans,
@@ -303,10 +314,10 @@ RS_HDN bool sphere_obb(const RigidBody &sphere_obj, const SphereShape &sphere,
                       contact.point_on_ball, contact.distance, -1, callback);
   m.refresh_contact_points(obb_obj, sphere_obj);
   if (m.num_points == 0) {
-    return false;
+    return ContactOutcome::ReserveSlot;
   }
   out = m;
-  return true;
+  return ContactOutcome::Points;
 }
 
 }

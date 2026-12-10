@@ -103,9 +103,11 @@ RS_HD void process_mesh_collision_into(const World &w, const RigidBody &convex,
 }
 
 template <typename Callback>
-RS_HDI bool process_collision_inner(const World &w, const RigidBody &a,
-                                    const RigidBody &b, Callback &callback,
-                                    PersistentManifold &out) {
+RS_HDI ContactOutcome process_collision_inner(const World &w,
+                                              const RigidBody &a,
+                                              const RigidBody &b,
+                                              Callback &callback,
+                                              PersistentManifold &out) {
   if (is_mesh_convex_pair(a, b)) {
     const RigidBody &convex = a.shape.kind == ShapeKind::TriangleMesh ? b : a;
     const RigidBody &concave = a.shape.kind == ShapeKind::TriangleMesh ? a : b;
@@ -113,9 +115,9 @@ RS_HDI bool process_collision_inner(const World &w, const RigidBody &a,
     process_mesh_collision_into(w, convex, concave, m, callback);
     if (m.num_points != 0) {
       out = m;
-      return true;
+      return ContactOutcome::Points;
     }
-    return false;
+    return ContactOutcome::ReserveSlot;
   }
   ShapeKind ka = a.shape.kind;
   ShapeKind kb = b.shape.kind;
@@ -123,78 +125,81 @@ RS_HDI bool process_collision_inner(const World &w, const RigidBody &a,
   case ShapeKind::StaticPlane:
     if (kb == ShapeKind::Sphere || kb == ShapeKind::ConvexHull) {
       BodyWrapper wrap{&b, b.world_trans, nullptr};
-      return convex_plane(w, wrap, a, a.shape.plane, callback, out);
+      return points_or_slot(
+          convex_plane(w, wrap, a, a.shape.plane, callback, out));
     }
     if (kb == ShapeKind::Compound) {
       Affine3A child = b.world_trans * b.shape.compound.child_trans;
       if (!b.shape.compound.child_shape.get_aabb(child).intersects(
               a.shape.get_aabb(a.world_trans))) {
-        return false;
+        return ContactOutcome::ReserveSlot;
       }
-      return compound_after_child_gate(w, b, b.shape.compound, child, a,
-                                       callback, out);
+      return points_or_slot(compound_after_child_gate(w, b, b.shape.compound,
+                                                      child, a, callback, out));
     }
-    return false;
+    return ContactOutcome::ReserveSlot;
   case ShapeKind::Sphere:
     if (kb == ShapeKind::StaticPlane) {
       BodyWrapper wrap{&a, a.world_trans, nullptr};
-      return convex_plane(w, wrap, b, b.shape.plane, callback, out);
+      return points_or_slot(
+          convex_plane(w, wrap, b, b.shape.plane, callback, out));
     }
     if (kb == ShapeKind::Compound) {
       return sphere_obb(a, a.shape.sphere, b, b.shape.compound, callback, out);
     }
     if (kb == ShapeKind::ConvexHull) {
       BodyWrapper wrap{&a, a.world_trans, nullptr};
-      return convex_convex(w, wrap, b, callback, out);
+      return points_or_slot(convex_convex(w, wrap, b, callback, out));
     }
-    return false;
+    return ContactOutcome::ReserveSlot;
   case ShapeKind::TriangleMesh:
     if (kb == ShapeKind::Compound) {
       Affine3A child = b.world_trans * b.shape.compound.child_trans;
       if (!b.shape.compound.child_shape.get_aabb(child).intersects(
               a.shape.get_aabb(a.world_trans))) {
-        return false;
+        return ContactOutcome::ReserveSlot;
       }
-      return compound_after_child_gate(w, b, b.shape.compound, child, a,
-                                       callback, out);
+      return points_or_slot(compound_after_child_gate(w, b, b.shape.compound,
+                                                      child, a, callback, out));
     }
-    return false;
+    return ContactOutcome::ReserveSlot;
   case ShapeKind::Compound:
     if (kb == ShapeKind::StaticPlane || kb == ShapeKind::TriangleMesh ||
         kb == ShapeKind::ConvexHull) {
       Affine3A child = a.world_trans * a.shape.compound.child_trans;
       if (!a.shape.compound.child_shape.get_aabb(child).intersects(
               b.shape.get_aabb(b.world_trans))) {
-        return false;
+        return ContactOutcome::ReserveSlot;
       }
-      return compound_after_child_gate(w, a, a.shape.compound, child, b,
-                                       callback, out);
+      return points_or_slot(compound_after_child_gate(w, a, a.shape.compound,
+                                                      child, b, callback, out));
     }
     if (kb == ShapeKind::Sphere) {
       return sphere_obb(b, b.shape.sphere, a, a.shape.compound, callback, out);
     }
-    return false;
+    return ContactOutcome::ReserveSlot;
   case ShapeKind::ConvexHull:
     if (kb == ShapeKind::StaticPlane) {
       BodyWrapper wrap{&a, a.world_trans, nullptr};
-      return convex_plane(w, wrap, b, b.shape.plane, callback, out);
+      return points_or_slot(
+          convex_plane(w, wrap, b, b.shape.plane, callback, out));
     }
     if (kb == ShapeKind::Compound) {
       Affine3A child = b.world_trans * b.shape.compound.child_trans;
       if (!b.shape.compound.child_shape.get_aabb(child).intersects(
               a.shape.get_aabb(a.world_trans))) {
-        return false;
+        return ContactOutcome::ReserveSlot;
       }
-      return compound_after_child_gate(w, b, b.shape.compound, child, a,
-                                       callback, out);
+      return points_or_slot(compound_after_child_gate(w, b, b.shape.compound,
+                                                      child, a, callback, out));
     }
     if (kb == ShapeKind::Sphere) {
       BodyWrapper wrap{&a, a.world_trans, nullptr};
-      return convex_convex(w, wrap, b, callback, out);
+      return points_or_slot(convex_convex(w, wrap, b, callback, out));
     }
-    return false;
+    return ContactOutcome::ReserveSlot;
   }
-  return false;
+  return ContactOutcome::ReserveSlot;
 }
 
 RS_HD void empty_manifold_bodies(const World &w, uint32_t a_idx, uint32_t b_idx,
@@ -625,9 +630,14 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
     break;
   case PairPlan::Inner: {
     PersistentManifold fresh;
-    bool has_fresh = process_collision_inner(w, w.body(rb0_idx),
-                                             w.body(rb1_idx), callback, fresh);
-    finish_pair(w, rb0_idx, rb1_idx, has_fresh ? &fresh : nullptr, callback);
+    ContactOutcome outcome = process_collision_inner(
+        w, w.body(rb0_idx), w.body(rb1_idx), callback, fresh);
+    if (outcome == ContactOutcome::NoSlot &&
+        dispatcher_lookup(*w.a, rb0_idx, rb1_idx) < 0) {
+      break;
+    }
+    finish_pair(w, rb0_idx, rb1_idx,
+                outcome == ContactOutcome::Points ? &fresh : nullptr, callback);
     break;
   }
   }

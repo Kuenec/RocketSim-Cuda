@@ -908,11 +908,13 @@ void HostStatic::build_statics(const MeshLibrary &library) {
       Affine3A trans{Mat3A::identity(), pos_bt};
       StaticPlaneShape plane =
           StaticPlaneShape::make(trans, normal, contact_frame, nullptr);
-      if (mode == GameMode::Soccar) {
+      if (contact_frame != PlaneContactFrame::None) {
         plane.ray_fraction = PlaneRayFraction::PlaneOffset;
         if (normal.x < -0.5f) {
           plane.ray_normal = {u32_to_f32(0xbf7fffffu), 0.0f,
                               u32_to_f32(0x34400000u)};
+        } else if (normal.z < -0.5f) {
+          plane.ray_normal = plane_contact_basis(contact_frame).z_axis;
         }
       }
       entries.push_back({Shape::make_plane(plane), pos_bt, has_group, group,
