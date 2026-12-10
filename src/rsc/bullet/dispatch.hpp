@@ -223,6 +223,7 @@ RS_HD void empty_manifold_bodies(const World &w, uint32_t a_idx, uint32_t b_idx,
 enum class PairPlan : uint8_t {
   Skip,
   Release,
+  RetainPlane,
   MeshConvex,
   Gate,
   CompoundPair,
@@ -318,7 +319,9 @@ RS_HD PairSetup plan_pair(const World &w, const BroadphaseProxy &proxy0,
                           ? other_proxy.aabb
                           : other_obj.shape.get_aabb(other_obj.world_trans);
     if (!child_aabb.intersects(other_aabb)) {
-      setup.plan = PairPlan::Release;
+      setup.plan = other_obj.shape.kind == ShapeKind::StaticPlane
+                       ? PairPlan::RetainPlane
+                       : PairPlan::Release;
       return setup;
     }
   }
@@ -377,21 +380,20 @@ RS_HD void mesh_convex_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
 
 template <typename Callback>
 RS_HD void finish_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
-                       bool has_fresh, const PersistentManifold &fresh,
-                       Callback &callback) {
+                       const PersistentManifold *fresh, Callback &callback) {
   int cached_idx = dispatcher_lookup(*w.a, rb0_idx, rb1_idx);
   int active_idx;
   if (cached_idx >= 0) {
     PersistentManifold &m = w.a->manifolds[cached_idx];
-    if (m.num_points == 0 && !has_fresh) {
+    if (m.num_points == 0 && fresh == nullptr) {
       push_active(w, cached_idx);
       return;
     }
     if (m.num_points != 0) {
       m.refresh_contact_points(w.body(m.body0_idx), w.body(m.body1_idx));
     }
-    if (has_fresh) {
-      m.merge_contact_points(fresh);
+    if (fresh != nullptr) {
+      m.merge_contact_points(*fresh);
     } else {
       for (int i = 0; i < m.num_points; ++i) {
         ManifoldPoint point = m.points[i];
@@ -400,8 +402,8 @@ RS_HD void finish_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
       }
     }
     active_idx = cached_idx;
-  } else if (has_fresh) {
-    active_idx = dispatcher_insert(w, fresh);
+  } else if (fresh != nullptr) {
+    active_idx = dispatcher_insert(w, *fresh);
   } else {
     uint32_t b0, b1;
     empty_manifold_bodies(w, rb0_idx, rb1_idx, b0, b1);
@@ -438,7 +440,7 @@ RS_HD void compound_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
   } else if (dispatcher_lookup(*w.a, rb0_idx, rb1_idx) < 0) {
     return;
   }
-  finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
+  finish_pair(w, rb0_idx, rb1_idx, has_fresh ? &fresh : nullptr, callback);
 }
 
 RS_HD void gate_job_setup(const World &w, uint32_t pair_idx,
@@ -581,6 +583,9 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
   case PairPlan::Release:
     dispatcher_release_manifold(w, rb0_idx, rb1_idx);
     break;
+  case PairPlan::RetainPlane:
+    finish_pair(w, rb0_idx, rb1_idx, nullptr, callback);
+    break;
   case PairPlan::MeshConvex:
     mesh_convex_pair(w, rb0_idx, rb1_idx, callback);
     break;
@@ -589,8 +594,8 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
       uint32_t j = next_job++;
       if (jobs[j].computed) {
         callback.replay_job(j);
-        finish_pair(w, rb0_idx, rb1_idx, jobs[j].has_fresh, jobs[j].fresh,
-                    callback);
+        finish_pair(w, rb0_idx, rb1_idx,
+                    jobs[j].has_fresh ? &jobs[j].fresh : nullptr, callback);
         break;
       }
     }
@@ -600,7 +605,7 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
     PersistentManifold fresh;
     bool has_fresh =
         gate_narrowphase(w, proxy0, proxy1, setup, callback, fresh);
-    finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
+    finish_pair(w, rb0_idx, rb1_idx, has_fresh ? &fresh : nullptr, callback);
     break;
   }
   case PairPlan::CompoundPair:
@@ -610,7 +615,7 @@ RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
     PersistentManifold fresh;
     bool has_fresh = process_collision_inner(w, w.body(rb0_idx),
                                              w.body(rb1_idx), callback, fresh);
-    finish_pair(w, rb0_idx, rb1_idx, has_fresh, fresh, callback);
+    finish_pair(w, rb0_idx, rb1_idx, has_fresh ? &fresh : nullptr, callback);
     break;
   }
   }
