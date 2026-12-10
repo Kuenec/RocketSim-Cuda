@@ -1285,7 +1285,21 @@ RS_HD void car_update_auto_flip(Car &car, RigidBody &rb,
   }
 }
 
-RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w, float car_mass) {
+struct CarTickStart {
+  Vec3A pos;
+  Vec3A vel;
+};
+
+RS_HD Vec3A car_quantized_drive_velocity(Vec3A tick_start_vel, Vec3A vel_bt) {
+  using namespace consts;
+  if (vel_bt == tick_start_vel * uu_to_bt) {
+    return tick_start_vel;
+  }
+  return quantize_velocity_uu(vel_bt * bt_to_uu);
+}
+
+RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w, float car_mass,
+                                        Vec3A tick_start_vel) {
   using namespace consts;
   const CarState &s = car.state;
   if (s.is_demoed || s.cache.is_on_ground || !s.is_flipping) {
@@ -1297,7 +1311,7 @@ RS_HD void car_apply_flip_zdamp_prepass(Car &car, World &w, float car_mass) {
   }
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   if (rb.lin_vel.z < 0.0f || s.flip_time < car::flip::z_damp_end) {
-    Vec3A vel_uu = quantize_velocity_uu(rb.lin_vel * bt_to_uu);
+    Vec3A vel_uu = car_quantized_drive_velocity(tick_start_vel, rb.lin_vel);
     float dv_uu = (-vel_uu.z) * car::flip::z_damp_120;
     if (abs_f32(dv_uu) >= car::flip::z_damp_min_speed) {
       float inv_mass = 1.0f / car_mass;
@@ -1314,9 +1328,11 @@ RS_HD void car_copy_tick_start_motion(Car &car, const RigidBody &rb) {
 }
 
 RS_HD void car_prepare_respawned_tick_start(Car &car, RigidBody &rb,
-                                            Mat3A &tick_start_basis) {
+                                            Mat3A &tick_start_basis,
+                                            CarTickStart &tick_start) {
+  tick_start.pos = rb.world_trans.translation * consts::bt_to_uu;
   tick_start_basis = rb.world_trans.matrix3;
-  quantize_body_motion(rb);
+  tick_start.vel = quantize_body_motion(rb);
   quantize_body_own_rotation(rb);
   car_copy_tick_start_motion(car, rb);
 }
@@ -1324,7 +1340,8 @@ RS_HD void car_prepare_respawned_tick_start(Car &car, RigidBody &rb,
 RS_HD bool car_activate_for_tick(Car &car, RigidBody &rb,
                                  const StaticWorldData &world, Rng &rng,
                                  GameMode mode, const MutatorConfig &mut,
-                                 Mat3A &tick_start_basis) {
+                                 Mat3A &tick_start_basis,
+                                 CarTickStart &tick_start) {
   using namespace consts;
   CarState &s = car.state;
   if (s.is_demoed) {
@@ -1333,7 +1350,7 @@ RS_HD bool car_activate_for_tick(Car &car, RigidBody &rb,
       CarControls controls = s.controls;
       car_respawn(car, rb, world, rng, mode, mut.car_spawn_boost_amount);
       s.controls = controls;
-      car_prepare_respawned_tick_start(car, rb, tick_start_basis);
+      car_prepare_respawned_tick_start(car, rb, tick_start_basis, tick_start);
     } else {
       rb.set_activation_state(ActivationState::DisableSimulation);
       rb.collision_flags |= k_flag_no_contact_response;
@@ -1455,20 +1472,23 @@ RS_HD void car_limit_auto_flip_spin(const Car &car, RigidBody &rb) {
 RS_HDI bool car_pre_tick_update(Car &car, World &w, Rng &rng, GameMode mode,
                                 const MutatorConfig &mut,
                                 Mat3A &tick_start_basis,
+                                CarTickStart &tick_start,
                                 const Mat3A *car_inertia_bases,
                                 const VehicleHit *precomputed_hits,
                                 float *deferred_throttle) {
   using namespace consts;
   RigidBody &rb = w.dyn_body(car.rigid_body_idx);
   CarState &s = car.state;
-  if (!car_activate_for_tick(car, rb, *w.s, rng, mode, mut, tick_start_basis)) {
+  if (!car_activate_for_tick(car, rb, *w.s, rng, mode, mut, tick_start_basis,
+                             tick_start)) {
     return false;
   }
   float quant_throttle = quantize_axis_input(s.controls.throttle);
   car_release_jump_block(s);
   Vec3A forward = quat_rotate(rb.world_quat, {1.0f, 0.0f, 0.0f});
   Vec3A lin_vel_before_jump = rb.lin_vel;
-  Vec3A vel_uu = quantize_velocity_uu(lin_vel_before_jump * bt_to_uu);
+  Vec3A vel_uu =
+      car_quantized_drive_velocity(tick_start.vel, lin_vel_before_jump);
   float forward_speed_uu = forward.dot(vel_uu);
   bool jump_pressed = s.controls.jump && !s.cache.prev_controls.jump;
   int num_in_contact = s.num_wheels_in_contact();

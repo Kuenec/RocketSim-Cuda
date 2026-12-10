@@ -316,20 +316,20 @@ RS_HD void get_time_of_impact_poses(CarState &a, const CarBodyConfig &ac,
 }
 
 RS_HD bool should_demolish(const CarState &attacker, const CarBodyConfig &ac,
-                           const CarState &victim, const CarBodyConfig &vc,
+                           Vec3A start_vel, const CarState &victim,
+                           const CarBodyConfig &vc, Vec3A victim_start_vel,
                            float tick_time) {
   using namespace consts::car;
   if (!attacker.is_supersonic) {
     return false;
   }
-  Vec3A start_vel = attacker.phys.vel;
   float forward_speed = start_vel.dot(forward_axis(attacker));
   if (abs_f32(forward_speed) < supersonic::maintain_min_speed) {
     return false;
   }
   CarState ap = attacker;
   CarState vp = victim;
-  get_time_of_impact_poses(ap, ac, start_vel, vp, vc, victim.phys.vel,
+  get_time_of_impact_poses(ap, ac, start_vel, vp, vc, victim_start_vel,
                            tick_time);
   return is_within_forward_cone(ap, ac, vp, vc, forward_speed < 0.0f,
                                 demo::yaw_limit_deg, demo::pitch_limit_deg);

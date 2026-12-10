@@ -102,6 +102,9 @@ RS_HD void arena_reset_pads(const ArenaStatic &st, Arena &a) {
     a.pads[i].gave_tick = 0;
     a.pads[i].num_touching = 0;
   }
+  for (PadCarSweep &sweep : a.pad_sweeps) {
+    sweep = {};
+  }
 }
 
 RS_HD void arena_set_state(const ArenaStatic &st, Arena &a,

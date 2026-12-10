@@ -77,6 +77,7 @@ struct Arena {
   uint32_t num_pads;
   PadState pads[k_max_pads];
   uint64_t touched_pads;
+  PadCarSweep pad_sweeps[k_max_cars];
   bool has_tiles;
   TileStates tiles;
   uint32_t num_events;
@@ -228,6 +229,7 @@ struct StepScratch {
   bool vehicle_run[k_max_cars];
   float real_throttle[k_max_cars];
   Mat3A tick_start_basis[k_max_cars];
+  CarTickStart tick_start[k_max_cars];
   WheelImpulse wheel_impulses[k_max_cars][k_num_wheels];
   Aabb body_aabbs[k_max_dyn_bodies];
   VehicleHit rays[k_max_cars][k_num_wheels];
@@ -488,7 +490,8 @@ RS_HD void arena_update_tile_flags(Arena &a) {
 }
 
 RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
-                             const Mat3A *tick_start_basis, uint32_t car_1,
+                             const Mat3A *tick_start_basis,
+                             const CarTickStart *tick_start, uint32_t car_1,
                              uint32_t car_2, const ContactRecord &record) {
   using namespace consts;
   for (int pass = 0; pass < 2; ++pass) {
@@ -513,14 +516,16 @@ RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
     if (gate == 1) {
       continue;
     }
+    Vec3A attacker_start_vel = tick_start[attacker_idx].vel;
+    Vec3A victim_start_vel = tick_start[victim_idx].vel;
     Vec3A delta_pos = vs.phys.pos - as.phys.pos;
-    if (as.phys.vel.dot(delta_pos) < 0.0f) {
+    if (attacker_start_vel.dot(delta_pos) < 0.0f) {
       continue;
     }
-    Vec3A vel_dir = as.phys.vel.normalize_or_zero();
+    Vec3A vel_dir = attacker_start_vel.normalize_or_zero();
     Vec3A dir_to_victim = delta_pos.normalize_or_zero();
-    float speed_towards = as.phys.vel.dot(dir_to_victim);
-    float other_away = vs.phys.vel.dot(vel_dir);
+    float speed_towards = attacker_start_vel.dot(dir_to_victim);
+    float other_away = victim_start_vel.dot(vel_dir);
     if (speed_towards <= other_away) {
       continue;
     }
@@ -536,8 +541,9 @@ RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
       is_demo = false;
       break;
     default:
-      is_demo = bump::should_demolish(as, attacker.info.config, vs,
-                                      victim.info.config, tick_time);
+      is_demo = bump::should_demolish(
+          as, attacker.info.config, attacker_start_vel, vs, victim.info.config,
+          victim_start_vel, tick_time);
       break;
     }
     if (is_demo && !a.mutators.enable_team_demos) {
@@ -565,7 +571,7 @@ RS_HDN void arena_on_car_car(Arena &a, const StaticWorldData &world,
     }
     if (bumper) {
       bool ground_hit = vs.cache.is_on_ground;
-      float attacker_speed = min_f32_c(as.phys.vel.length(), 2200.0f);
+      float attacker_speed = min_f32_c(attacker_start_vel.length(), 2200.0f);
       Vec3A impulse;
       if (ground_hit) {
         float base = curves::bump_impulse_ground().get_output(attacker_speed);
@@ -622,12 +628,14 @@ RS_HD RigidBody &front_item_quantize_motion(Arena &a, World &w, StepScratch &sc,
     return ball_rb;
   }
   RigidBody &rb = w.dyn_body(a.cars[item].rigid_body_idx);
+  sc.tick_start[item].pos = a.cars[item].state.phys.pos;
   sc.tick_start_basis[item] = rb.world_trans.matrix3;
-  limit_and_quantize_car_motion(rb);
+  sc.tick_start[item].vel = limit_and_quantize_car_motion(rb);
   return rb;
 }
 
-RS_HD void front_item_finish(Arena &a, World &w, uint32_t item, RigidBody &rb) {
+RS_HD void front_item_finish(Arena &a, World &w, const StepScratch &sc,
+                             uint32_t item, RigidBody &rb) {
   using namespace consts;
   if (item == a.num_cars) {
     rb.update_inertia_tensor();
@@ -640,7 +648,8 @@ RS_HD void front_item_finish(Arena &a, World &w, uint32_t item, RigidBody &rb) {
   if (!car.state.is_auto_flipping) {
     reproject_car_velocities(rb);
   }
-  car_apply_flip_zdamp_prepass(car, w, a.mutators.car_mass);
+  car_apply_flip_zdamp_prepass(car, w, a.mutators.car_mass,
+                               sc.tick_start[item].vel);
 }
 
 RS_HD bool front_item_is_demoed_car(const Arena &a, uint32_t item) {
@@ -662,7 +671,7 @@ RS_HD void arena_tick_front_item(const ArenaStatic &st, Arena &a,
   }
   RigidBody &rb = front_item_quantize_motion(a, w, sc, item);
   quantize_body_own_rotation(rb);
-  front_item_finish(a, w, item, rb);
+  front_item_finish(a, w, sc, item, rb);
 }
 
 RS_HD void arena_tick_front_items(const ArenaStatic &st, Arena &a,
@@ -687,7 +696,7 @@ RS_HD void arena_tick_front_items(const ArenaStatic &st, Arena &a,
     if (front_item_is_demoed_car(a, item)) {
       continue;
     }
-    front_item_finish(a, w, item, *bodies[item]);
+    front_item_finish(a, w, sc, item, *bodies[item]);
   }
 }
 
@@ -706,8 +715,9 @@ RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
   for (uint32_t c = 0; c < a.num_cars; ++c) {
     bool was_on_ground = a.cars[c].state.cache.is_on_ground;
     car_pre_tick_update(a.cars[c], w, a.rng, st.mode, a.mutators,
-                        sc.tick_start_basis[c], sc.tick_start_basis,
-                        precast ? sc.rays[c] : nullptr, nullptr);
+                        sc.tick_start_basis[c], sc.tick_start[c],
+                        sc.tick_start_basis, precast ? sc.rays[c] : nullptr,
+                        nullptr);
     if (!was_on_ground && a.cars[c].state.cache.is_on_ground) {
       arena_push_car_landed(a, c);
     }
@@ -874,7 +884,7 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
       sc.was_on_ground[c] = a.cars[c].state.cache.is_on_ground;
       sc.vehicle_run[c] = car_pre_tick_update(
           a.cars[c], w, a.rng, st.mode, a.mutators, sc.tick_start_basis[c],
-          sc.tick_start_basis, sc.rays[c],
+          sc.tick_start[c], sc.tick_start_basis, sc.rays[c],
           per_wheel ? &sc.real_throttle[c] : nullptr);
     }
   } else if (lanes.leader()) {
@@ -927,7 +937,8 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
           arena_push_event(a, ArenaEventKind::CarHitBall, pa, 0, false,
                            contact_point, extra_hit_vel);
         } else if (ub == UserInfoType::Car) {
-          arena_on_car_car(a, st.world, sc.tick_start_basis, pa, pb, c);
+          arena_on_car_car(a, st.world, sc.tick_start_basis, sc.tick_start, pa,
+                           pb, c);
         } else {
           arena_push_event(a, ArenaEventKind::CarHitWorld, pa, 0, false,
                            c.pos_world_on_b * bt_to_uu, c.normal_world_on_b);
@@ -976,7 +987,8 @@ RS_HD void arena_tick_pads(const ArenaStatic &st, Arena &a, StepScratch &sc) {
   if (!arena_pads_active(st, a)) {
     return;
   }
-  pad_update_membership(st.pads, a.pads, sc.pads, a.cars, a.num_cars,
+  pad_update_membership(st.pads, a.pads, a.pad_sweeps, sc.pads, a.cars,
+                        sc.tick_start, a.num_cars,
                         a.mutators.car_max_boost_amount, a.touched_pads);
   arena_give_pad_boosts(st, a, sc);
 }

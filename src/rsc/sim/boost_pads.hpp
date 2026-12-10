@@ -31,6 +31,12 @@ struct PadState {
   uint8_t touching[k_max_cars];
 };
 
+struct PadCarSweep {
+  Vec3A frame_bt;
+  Vec3A last_end;
+  bool has_frame;
+};
+
 RS_HDI uint64_t pad_bit(uint32_t pad_idx) { return uint64_t{1} << pad_idx; }
 
 RS_HDI float pad_cyl_radius(bool big) {
@@ -57,6 +63,48 @@ RS_HD bool pad_overlaps_values(Vec3A pad_pos, float radius, Vec3A pos) {
   float dist_sq_2d = dx * dx + dy * dy;
   return dist_sq_2d < radius * radius &&
          abs_f32(pos.z - pad_pos.z) <= consts::boost_pads::cyl_height;
+}
+
+RS_HD bool pad_sweep_hits_cylinder(const BoostPadConfig &cfg, Vec3A from_bt,
+                                   Vec3A to_bt) {
+  using namespace consts;
+  float center_offset = cfg.is_big ? boost_pads::sweep_center_offset_big
+                                   : boost_pads::sweep_center_offset_small;
+  Vec3A center{cfg.pos.x * uu_to_bt, cfg.pos.y * uu_to_bt,
+               (cfg.pos.z - center_offset) * uu_to_bt};
+  float radius_bt = pad_cyl_radius(cfg.is_big) * uu_to_bt;
+  float half_z_bt = boost_pads::sweep_half_height_bt;
+  float s0 = 0.0f;
+  float s1 = 1.0f;
+  float z0 = from_bt.z - center.z;
+  float dz = to_bt.z - from_bt.z;
+  if (abs_f32(dz) < 1e-7f) {
+    if (abs_f32(z0) >= half_z_bt) {
+      return false;
+    }
+  } else {
+    float ta = div_f32(-half_z_bt - z0, dz);
+    float tb = div_f32(half_z_bt - z0, dz);
+    s0 = max_f32(s0, min_f32(ta, tb));
+    s1 = min_f32(s1, max_f32(ta, tb));
+  }
+  float ax = from_bt.x - center.x;
+  float ay = from_bt.y - center.y;
+  float dx = to_bt.x - from_bt.x;
+  float dy = to_bt.y - from_bt.y;
+  float a = dx * dx + dy * dy;
+  float b = ax * dx + ay * dy;
+  float c = ax * ax + ay * ay - radius_bt * radius_bt;
+  if (a < 1e-12f) {
+    return false;
+  }
+  float disc = b * b - a * c;
+  if (disc <= 0.0f) {
+    return false;
+  }
+  float root = sqrt_f32(disc);
+  float enter = max_f32(s0, div_f32(-b - root, a));
+  return enter < min_f32(s1, div_f32(-b + root, a));
 }
 
 RS_HD bool pad_can_receive_boost(const Car &car, float max_boost) {
@@ -108,6 +156,8 @@ RS_HD bool hitbox_overlaps_pad_box(Vec3A pad_pos, float box_radius,
 struct PadUpdateScratch {
   int32_t touching_pad_by_car[k_max_cars];
   int32_t winners[k_max_pads];
+  Vec3A frame_uu[k_max_cars];
+  Vec3A from_bt[k_max_cars];
 };
 
 RS_HD bool pad_contains(const PadState &p, uint32_t car_idx) {
@@ -140,14 +190,14 @@ struct PadMembershipProcessor {
   PadUpdateScratch *sc;
   uint64_t *touched_pads;
   uint32_t car_idx;
-  Vec3A car_pos;
+  Vec3A from_bt;
+  Vec3A to_bt;
 
   RS_HD void process_node(uint32_t pad_idx) {
     if (sc->touching_pad_by_car[car_idx] >= 0) {
       return;
     }
-    const BoostPadConfig &cfg = layout->configs[pad_idx];
-    if (pad_overlaps_values(cfg.pos, pad_cyl_radius(cfg.is_big), car_pos)) {
+    if (pad_sweep_hits_cylinder(layout->configs[pad_idx], from_bt, to_bt)) {
       PadState &p = pads[pad_idx];
       if (!pad_contains(p, car_idx)) {
         p.touching[p.num_touching++] = static_cast<uint8_t>(car_idx);
@@ -164,10 +214,39 @@ RS_HD void pad_begin_update(PadUpdateScratch &sc, uint32_t num_cars) {
   }
 }
 
+RS_HD void pad_sample_cars(PadCarSweep *sweeps, PadUpdateScratch &sc,
+                           const Car *cars, const CarTickStart *tick_start,
+                           uint32_t num_cars) {
+  using namespace consts;
+  for (uint32_t c = 0; c < num_cars; ++c) {
+    PadCarSweep &sweep = sweeps[c];
+    Vec3A end_pos = cars[c].state.phys.pos;
+    if (cars[c].state.is_demoed) {
+      sweep.last_end = end_pos;
+      sweep.has_frame = false;
+      continue;
+    }
+    bool continued = sweep.has_frame && sweep.last_end == tick_start[c].pos;
+    Vec3A start = quantize_position_uu(tick_start[c].pos);
+    Vec3A delta = quantize_position_uu(end_pos) - start;
+    Vec3A frame_uu = start + delta * 0.5f;
+    Vec3A frame_bt = frame_uu * uu_to_bt;
+    Vec3A from_bt = frame_bt - delta * uu_to_bt;
+    if (continued && (frame_bt - sweep.frame_bt).length_squared() <=
+                         boost_pads::max_sweep_travel_sq_bt) {
+      from_bt = sweep.frame_bt;
+    }
+    sweep.frame_bt = frame_bt;
+    sweep.last_end = end_pos;
+    sweep.has_frame = true;
+    sc.frame_uu[c] = frame_uu;
+    sc.from_bt[c] = from_bt;
+  }
+}
+
 RS_HD void pad_recheck_touching(const PadLayoutView &layout, PadState *pads,
                                 PadUpdateScratch &sc, const Car *cars,
                                 uint32_t num_cars, uint32_t pad_idx) {
-  constexpr float half_tick = 0.5f * consts::tick_time;
   PadState &p = pads[pad_idx];
   if (p.num_touching == 0) {
     return;
@@ -182,7 +261,7 @@ RS_HD void pad_recheck_touching(const PadLayoutView &layout, PadState *pads,
     if (idx < num_cars) {
       const Car &car = cars[idx];
       if (!car.state.is_demoed && sc.touching_pad_by_car[idx] < 0) {
-        Vec3A car_pos = car.state.phys.pos - car.state.phys.vel * half_tick;
+        Vec3A car_pos = sc.frame_uu[idx];
         if (pad_overlaps_values(cfg.pos, radius, car_pos) ||
             hitbox_overlaps_pad_box(cfg.pos, box_radius, car_pos, car)) {
           sc.touching_pad_by_car[idx] = static_cast<int32_t>(pad_idx);
@@ -207,9 +286,9 @@ RS_HD void pad_prune_touched(const PadState *pads, uint64_t &touched_pads) {
 }
 
 RS_HD void pad_enter_touching(const PadLayoutView &layout, PadState *pads,
-                              PadUpdateScratch &sc, const Car *cars,
-                              uint32_t num_cars, uint64_t &touched_pads) {
-  constexpr float half_tick = 0.5f * consts::tick_time;
+                              const PadCarSweep *sweeps, PadUpdateScratch &sc,
+                              const Car *cars, uint32_t num_cars,
+                              uint64_t &touched_pads) {
   for (uint32_t car_idx = 0; car_idx < num_cars; ++car_idx) {
     const Car &car = cars[car_idx];
     if (car.state.is_demoed || car.state.phys.pos.z > layout.max_pad_z) {
@@ -218,10 +297,17 @@ RS_HD void pad_enter_touching(const PadLayoutView &layout, PadState *pads,
     if (sc.touching_pad_by_car[car_idx] >= 0) {
       continue;
     }
-    Vec3A car_pos = car.state.phys.pos - car.state.phys.vel * half_tick;
-    Aabb car_aabb{car_pos, car_pos};
-    PadMembershipProcessor proc{&layout,       pads,    &sc,
-                                &touched_pads, car_idx, car_pos};
+    Vec3A from_bt = sc.from_bt[car_idx];
+    Vec3A from_uu = from_bt * consts::bt_to_uu;
+    Vec3A frame_uu = sc.frame_uu[car_idx];
+    Aabb car_aabb{from_uu.min(frame_uu), from_uu.max(frame_uu)};
+    PadMembershipProcessor proc{&layout,
+                                pads,
+                                &sc,
+                                &touched_pads,
+                                car_idx,
+                                from_bt,
+                                sweeps[car_idx].frame_bt};
     layout.bvh.report_aabb_overlapping_node(proc, car_aabb);
   }
 }
@@ -236,15 +322,18 @@ RS_HD bool pad_any_touching(const PadUpdateScratch &sc, uint32_t num_cars) {
 }
 
 RS_HDI bool pad_update_membership(const PadLayoutView &layout, PadState *pads,
-                                  PadUpdateScratch &sc, const Car *cars,
+                                  PadCarSweep *sweeps, PadUpdateScratch &sc,
+                                  const Car *cars,
+                                  const CarTickStart *tick_start,
                                   uint32_t num_cars, float max_boost,
                                   uint64_t &touched_pads) {
   pad_begin_update(sc, num_cars);
+  pad_sample_cars(sweeps, sc, cars, tick_start, num_cars);
   for (uint64_t m = touched_pads; m != 0; m &= m - 1) {
     pad_recheck_touching(layout, pads, sc, cars, num_cars, lowest_set_bit(m));
   }
   pad_prune_touched(pads, touched_pads);
-  pad_enter_touching(layout, pads, sc, cars, num_cars, touched_pads);
+  pad_enter_touching(layout, pads, sweeps, sc, cars, num_cars, touched_pads);
   for (uint64_t m = touched_pads; m != 0; m &= m - 1) {
     pad_refresh_winner(pads, sc, lowest_set_bit(m), cars, num_cars, max_boost);
   }
@@ -273,8 +362,8 @@ RS_HD int32_t pad_maybe_give_car_boost(const PadLayoutView &layout,
   bool big = layout.configs[pad_idx].is_big;
   if (p.has_gave_tick &&
       static_cast<float>(static_cast<int64_t>(tick_count) - p.gave_tick) *
-              consts::tick_time <
-          pad_max_cooldown(big, mut)) {
+              consts::tick_time <=
+          pad_max_cooldown(big, mut) + 0.5f * consts::tick_time) {
     return -1;
   }
   float pad_amount = pad_boost_amount(big, mut) / 100.0f;

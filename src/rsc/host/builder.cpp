@@ -1183,6 +1183,7 @@ uint32_t arena_add_car(const HostStatic &st, Arena &a, const CarSpec &spec) {
   }
   car.vel_impulse_cache = Vec3A::zero();
   car.sticky_gate_prev = false;
+  a.pad_sweeps[idx] = {};
   car.state = car_state_from_core(
       car_core_grounded(car_state_default().phys, mut.car_spawn_boost_amount));
   car.state.cache.is_on_ground = true;

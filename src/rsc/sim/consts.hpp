@@ -388,6 +388,14 @@ inline constexpr float cyl_rad_small = 176.0f;
 inline constexpr float box_height = 64.0f;
 inline constexpr float box_rad_big = 160.0f;
 inline constexpr float box_rad_small = 96.0f;
+inline constexpr float sweep_half_height = 96.0f;
+inline constexpr float sweep_half_height_bt = sweep_half_height * uu_to_bt;
+inline constexpr float sweep_center_offset_big = 1.0f;
+inline constexpr float sweep_center_offset_small = 5.92f;
+inline constexpr float max_sweep_travel = 240.0f;
+inline constexpr float max_sweep_travel_bt = max_sweep_travel * uu_to_bt;
+inline constexpr float max_sweep_travel_sq_bt =
+    max_sweep_travel_bt * max_sweep_travel_bt;
 inline constexpr float cooldown_big = 10.0f;
 inline constexpr float cooldown_small = 4.0f;
 inline constexpr float boost_amount_big = 100.0f;
