@@ -435,6 +435,18 @@ RS_HD void compound_pair(World &w, uint32_t rb0_idx, uint32_t rb1_idx,
   PersistentManifold fresh;
   bool has_fresh = false;
   if (compound_child_bounds_overlap_in_a(rb0, a, rb1, b)) {
+    int cached_idx = dispatcher_lookup(*w.a, rb0_idx, rb1_idx);
+    if (cached_idx >= 0) {
+      PersistentManifold &m = w.a->manifolds[cached_idx];
+      if (m.body0_idx == rb0_idx && m.body1_idx == rb1_idx) {
+        m.refresh_contact_points(rb0, rb1);
+        obb_obb_add_contacts(rb0, a, rb1, b, child_a, child_b, callback, m);
+        m.refresh_contact_points(rb0, rb1);
+        callback.manifold_processed(m, rb0, rb1);
+        push_active(w, cached_idx);
+        return;
+      }
+    }
     has_fresh = obb_obb_after_child_gate(rb0, a, rb1, b, child_a, child_b,
                                          callback, fresh);
   } else if (dispatcher_lookup(*w.a, rb0_idx, rb1_idx) < 0) {

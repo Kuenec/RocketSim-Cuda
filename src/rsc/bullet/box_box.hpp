@@ -419,11 +419,11 @@ RS_HD bool compound_child_bounds_overlap_in_a(const RigidBody &body_a,
 }
 
 template <typename Callback>
-RS_HDN bool
-obb_obb_after_child_gate(const RigidBody &a_obj, const CompoundShape &a_shape,
-                         const RigidBody &b_obj, const CompoundShape &b_shape,
-                         const Affine3A &ta, const Affine3A &tb,
-                         Callback &callback, PersistentManifold &out) {
+RS_HDN void
+obb_obb_add_contacts(const RigidBody &a_obj, const CompoundShape &a_shape,
+                     const RigidBody &b_obj, const CompoundShape &b_shape,
+                     const Affine3A &ta, const Affine3A &tb, Callback &callback,
+                     PersistentManifold &m) {
   Mat3A axis_a = ta.matrix3;
   Mat3A axis_b = tb.matrix3;
   Mat3A axis_a_inv = axis_a.transpose();
@@ -433,16 +433,24 @@ obb_obb_after_child_gate(const RigidBody &a_obj, const CompoundShape &a_shape,
   boxbox::Obb obb2{tb.translation, axis_b, side2};
   boxbox::Hit hit;
   if (!boxbox::box_box_sat(obb1, axis_a_inv, obb2, hit)) {
-    return false;
+    return;
   }
-  PersistentManifold m = PersistentManifold::make(a_obj, b_obj);
   boxbox::compute_contact_points(&obb1, &axis_a, &obb2, &axis_b, hit, m, a_obj,
                                  b_obj, callback);
-  if (m.num_points == 0) {
+}
+
+template <typename Callback>
+RS_HD bool
+obb_obb_after_child_gate(const RigidBody &a_obj, const CompoundShape &a_shape,
+                         const RigidBody &b_obj, const CompoundShape &b_shape,
+                         const Affine3A &ta, const Affine3A &tb,
+                         Callback &callback, PersistentManifold &out) {
+  out = PersistentManifold::make(a_obj, b_obj);
+  obb_obb_add_contacts(a_obj, a_shape, b_obj, b_shape, ta, tb, callback, out);
+  if (out.num_points == 0) {
     return false;
   }
-  m.refresh_contact_points(a_obj, b_obj);
-  out = m;
+  out.refresh_contact_points(a_obj, b_obj);
   return true;
 }
 
