@@ -167,28 +167,20 @@ RS_HD void sweep_reconcile_plane_pairs(World &w) {
   uint8_t present[k_max_dyn_bodies] = {};
   for (uint32_t i = 0; i < a.num_pairs; ++i) {
     BroadphasePair pair = a.pairs[i];
-    if (pair.proxy0 > s.num_static_bodies ||
-        pair.proxy1 <= s.num_static_bodies) {
-      continue;
-    }
-    for (uint32_t p = 0; p < s.num_planes; ++p) {
-      if (s.planes[p].handle == pair.proxy0) {
-        present[pair.proxy1 - s.num_static_bodies - 1] |=
-            static_cast<uint8_t>(1u << p);
-      }
+    if (pair.proxy0 <= s.num_static_bodies &&
+        pair.proxy1 > s.num_static_bodies) {
+      present[pair.proxy1 - s.num_static_bodies - 1] |=
+          s.plane_bit_by_body[w.proxy(pair.proxy0).client_obj_idx];
     }
   }
   uint8_t retained[k_max_dyn_bodies] = {};
   for (uint32_t m = 0; m < a.num_manifolds; ++m) {
     uint32_t body0 = manifold_key_body0(a.manifold_keys[m]);
     uint32_t body1 = manifold_key_body1(a.manifold_keys[m]);
-    for (uint32_t p = 0; p < s.num_planes; ++p) {
-      uint32_t plane_body = w.proxy(s.planes[p].handle).client_obj_idx;
-      if (body0 == plane_body && body1 >= s.num_static_bodies) {
-        retained[body1 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
-      } else if (body1 == plane_body && body0 >= s.num_static_bodies) {
-        retained[body0 - s.num_static_bodies] |= static_cast<uint8_t>(1u << p);
-      }
+    if (body0 < s.num_static_bodies && body1 >= s.num_static_bodies) {
+      retained[body1 - s.num_static_bodies] |= s.plane_bit_by_body[body0];
+    } else if (body1 < s.num_static_bodies && body0 >= s.num_static_bodies) {
+      retained[body0 - s.num_static_bodies] |= s.plane_bit_by_body[body1];
     }
   }
   for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {

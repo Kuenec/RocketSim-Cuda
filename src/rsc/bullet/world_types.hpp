@@ -88,6 +88,7 @@ struct StaticWorldData {
   uint32_t num_static_bodies;
   uint32_t num_planes;
   PlaneBounds planes[k_max_static_planes];
+  uint8_t plane_bit_by_body[k_max_static_bodies];
   uint32_t max_manifolds;
   const RigidBody *static_bodies;
   const BroadphaseProxy *static_proxies;

@@ -1016,6 +1016,8 @@ void HostStatic::build_statics(const MeshLibrary &library) {
   StaticWorldData &sw = view_.world;
   sw.num_static_bodies = static_cast<uint32_t>(static_bodies.size());
   sw.num_planes = 0;
+  std::fill(std::begin(sw.plane_bit_by_body), std::end(sw.plane_bit_by_body),
+            uint8_t{0});
   for (const RigidBody &rb : static_bodies) {
     if (rb.shape.kind != ShapeKind::StaticPlane) {
       continue;
@@ -1024,6 +1026,8 @@ void HostStatic::build_statics(const MeshLibrary &library) {
       throw std::runtime_error("too many static planes for the arena");
     }
     Aabb exact = rb.shape.plane.get_aabb_with_offset(rb.world_trans, 0.0f);
+    sw.plane_bit_by_body[rb.world_array_idx] =
+        static_cast<uint8_t>(1u << sw.num_planes);
     PlaneBounds &bounds = sw.planes[sw.num_planes++];
     bounds.handle = static_cast<uint16_t>(rb.broadphase_handle);
     sweep_quantize_point(exact.min, 0, bounds.min);
