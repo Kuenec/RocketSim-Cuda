@@ -98,6 +98,25 @@ bool gpu_bound_caller_moves_to_the_cpu(uint64_t seed) {
   return settled.median() == 0 && settled.share_on_device() <= most_probing;
 }
 
+bool one_slow_trial_window_is_tolerated(uint64_t seed) {
+  constexpr uint32_t arenas = 4096;
+  constexpr int first_trial_begins = 17;
+  constexpr int first_trial_ends = 33;
+  constexpr int third_trial_ends = 101;
+  constexpr int steps = third_trial_ends + 8;
+  constexpr double burst = 1.5;
+  Caller caller(seed);
+  Batch batch(arenas, arenas / 2);
+  for (int step = 0; step < steps; ++step) {
+    bool in_first_trial =
+        step >= first_trial_begins && step <= first_trial_ends;
+    caller.pass((12.0 + 3.0 * batch.device_share()) *
+                (in_first_trial ? burst : 1.0));
+    batch.step(caller);
+  }
+  return batch.device == 0;
+}
+
 bool physics_bound_caller_finds_the_even_split(uint64_t seed) {
   constexpr uint32_t arenas = 4096;
   constexpr uint32_t fastest = arenas * 3 / 5;
@@ -260,6 +279,8 @@ int main() {
   bool pass = true;
   pass &= check("gpu_bound_caller_moves_to_the_cpu",
                 gpu_bound_caller_moves_to_the_cpu);
+  pass &= check("one_slow_trial_window_is_tolerated",
+                one_slow_trial_window_is_tolerated);
   pass &= check("physics_bound_caller_finds_the_even_split",
                 physics_bound_caller_finds_the_even_split);
   pass &= check("batches_search_one_at_a_time", batches_search_one_at_a_time);

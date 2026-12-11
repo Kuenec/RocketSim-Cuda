@@ -54,8 +54,11 @@ private:
   static constexpr uint32_t k_window = 16;
   static constexpr uint32_t k_finest_stride_divisor = 256;
   static constexpr uint32_t k_confirmations = 2;
+  static constexpr uint32_t k_spare_trials = 2;
   static constexpr uint32_t k_first_device_confirmations = 4;
   static constexpr double k_first_device_gain = 0.99;
+  static constexpr uint32_t k_most_trials =
+      std::max(k_confirmations + k_spare_trials, k_first_device_confirmations);
   static constexpr uint32_t k_first_rest = 4096;
   static constexpr uint32_t k_longest_rest = 65536;
   static constexpr uint32_t k_idle_holder_refusals = 64;
@@ -145,14 +148,20 @@ private:
 
   bool starts_device_use() const { return kept_ == 0; }
 
-  bool trial_faster(double trial_ms) {
-    slowest_trial_ = std::max(slowest_trial_, trial_ms);
+  uint32_t confirmations() const {
     double gain = starts_device_use() ? k_first_device_gain : 1.0;
-    return slowest_trial_ < gain * fastest_base_;
+    double bar = gain * fastest_base_;
+    return static_cast<uint32_t>(
+        std::count_if(trials_.begin(), trials_.begin() + trials_run_,
+                      [bar](double trial_ms) { return trial_ms < bar; }));
   }
 
   uint32_t confirmations_needed() const {
     return starts_device_use() ? k_first_device_confirmations : k_confirmations;
+  }
+
+  uint32_t spare_trials() const {
+    return starts_device_use() ? 0 : k_spare_trials;
   }
 
   void settle(bool keep) {
@@ -179,8 +188,7 @@ private:
       }
       phase_ = Phase::Base;
       filled_ = 0;
-      confirmations_ = 0;
-      slowest_trial_ = 0.0;
+      trials_run_ = 0;
       fastest_base_ = std::numeric_limits<double>::infinity();
     }
     if (settling_) {
@@ -197,13 +205,17 @@ private:
       fastest_base_ = std::min(fastest_base_, period);
       phase_ = Phase::Trial;
       place(candidate_);
-    } else if (!trial_faster(period)) {
-      settle(false);
-    } else if (++confirmations_ == confirmations_needed()) {
-      settle(true);
     } else {
-      phase_ = Phase::Base;
-      place(kept_);
+      trials_[trials_run_++] = period;
+      uint32_t confirmed = confirmations();
+      if (trials_run_ - confirmed > spare_trials()) {
+        settle(false);
+      } else if (confirmed >= confirmations_needed()) {
+        settle(true);
+      } else {
+        phase_ = Phase::Base;
+        place(kept_);
+      }
     }
   }
 
@@ -221,11 +233,11 @@ private:
   std::optional<Clock::time_point> previous_step_;
   std::array<double, k_window> window_{};
   uint32_t filled_ = 0;
-  uint32_t confirmations_ = 0;
+  std::array<double, k_most_trials> trials_{};
+  uint32_t trials_run_ = 0;
   bool settling_ = false;
   uint64_t refused_at_ = 0;
   uint32_t refusals_ = 0;
-  double slowest_trial_ = 0.0;
   double fastest_base_ = 0.0;
 };
 
