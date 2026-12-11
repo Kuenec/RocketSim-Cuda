@@ -529,6 +529,8 @@ RS_HDI bool world_mesh_contact(const World &w, uint16_t slot,
   return true;
 }
 
+static_assert(k_max_dyn_bodies <= 32);
+
 RS_HDI void island_sort_manifolds(World &w) {
   ArenaPhysics &a = *w.a;
   uint32_t ns = w.num_static();
@@ -561,21 +563,20 @@ RS_HDI void island_sort_manifolds(World &w) {
       parents[r0] = r1;
     }
   }
+  uint32_t active_islands = 0;
+  uint32_t resting_bodies = 0;
   for (uint32_t i = 0; i < nd; ++i) {
     tags[i] = static_cast<int32_t>(island_find(parents, i));
-  }
-  bool island_active[k_max_dyn_bodies];
-  for (uint32_t i = 0; i < nd; ++i) {
-    island_active[i] = false;
-  }
-  for (uint32_t i = 0; i < nd; ++i) {
-    if (a.dyn_bodies[i].activation == ActivationState::Active) {
-      island_active[tags[i]] = true;
+    ActivationState activation = a.dyn_bodies[i].activation;
+    if (activation == ActivationState::Active) {
+      active_islands |= 1u << tags[i];
+    } else if (activation == ActivationState::WantsDeactivation) {
+      resting_bodies |= 1u << i;
     }
   }
-  for (uint32_t i = 0; i < nd; ++i) {
-    if (!island_active[tags[i]] &&
-        a.dyn_bodies[i].activation == ActivationState::WantsDeactivation) {
+  for (uint64_t m = resting_bodies; m != 0; m &= m - 1) {
+    uint32_t i = lowest_set_bit(m);
+    if ((active_islands >> tags[i] & 1u) == 0) {
       a.dyn_bodies[i].sleep();
     }
   }
