@@ -654,7 +654,9 @@ RS_HDI void dispatch_pair(World &w, Callback &callback, uint32_t i,
         listed = &jobs[j];
       }
     }
-    if (source == PlanSource::Precomputed) {
+    if (listed != nullptr) {
+      setup.compound_side = listed->compound_side;
+    } else if (source == PlanSource::Precomputed) {
       setup = plan_pair(w, proxy0, proxy1);
     }
     uint32_t compound_idx = setup.compound_side == 0 ? rb0_idx : rb1_idx;
@@ -666,6 +668,9 @@ RS_HDI void dispatch_pair(World &w, Callback &callback, uint32_t i,
         box_mesh_pair(w, setup, rb0_idx, rb1_idx, cached_idx, listed, callback);
         break;
       }
+    }
+    if (listed != nullptr) {
+      setup = plan_pair(w, proxy0, proxy1);
     }
     PersistentManifold fresh;
     bool has_fresh =
