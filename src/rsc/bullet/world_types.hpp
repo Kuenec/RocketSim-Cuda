@@ -75,19 +75,18 @@ struct BroadphasePair {
   uint16_t proxy1;
 };
 
-inline constexpr uint8_t k_plane_bounds_all_axes = 3;
+inline constexpr int k_plane_slots = 8;
 
 struct PlaneBounds {
-  uint16_t handle;
-  uint16_t min[3];
-  uint16_t max[3];
-  uint8_t axis;
+  uint16_t handle[k_max_static_planes];
+  uint16_t min[3][k_plane_slots];
+  uint16_t max[3][k_plane_slots];
 };
 
 struct StaticWorldData {
   uint32_t num_static_bodies;
   uint32_t num_planes;
-  PlaneBounds planes[k_max_static_planes];
+  PlaneBounds planes;
   uint8_t plane_bit_by_body[k_max_static_bodies];
   uint32_t max_manifolds;
   const RigidBody *static_bodies;

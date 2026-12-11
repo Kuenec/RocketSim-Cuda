@@ -147,18 +147,41 @@ RS_HD void pair_cache_remove_provisional(ArenaPhysics &a, uint32_t index) {
   a.num_pairs -= 1;
 }
 
-RS_HD bool plane_bounds_overlap(const PlaneBounds &plane, const uint16_t *min,
-                                const uint16_t *max) {
-  if (plane.axis < k_plane_bounds_all_axes) {
-    int axis = plane.axis;
-    return min[axis] <= plane.max[axis] && plane.min[axis] <= max[axis];
+RS_HD uint8_t overlapped_plane_bits(const StaticWorldData &s,
+                                    const uint16_t *min, const uint16_t *max) {
+  const PlaneBounds &planes = s.planes;
+#if defined(__SSE2__) && !defined(__CUDACC__)
+  __m128i apart = _mm_setzero_si128();
+  for (int axis = 0; axis < 3; ++axis) {
+    __m128i plane_min =
+        _mm_loadu_si128(reinterpret_cast<const __m128i *>(planes.min[axis]));
+    __m128i plane_max =
+        _mm_loadu_si128(reinterpret_cast<const __m128i *>(planes.max[axis]));
+    __m128i body_min = _mm_set1_epi16(static_cast<int16_t>(min[axis]));
+    __m128i body_max = _mm_set1_epi16(static_cast<int16_t>(max[axis]));
+    apart =
+        _mm_or_si128(apart, _mm_or_si128(_mm_subs_epu16(body_min, plane_max),
+                                         _mm_subs_epu16(plane_min, body_max)));
   }
-  return min[0] <= plane.max[0] && plane.min[0] <= max[0] &&
-         min[1] <= plane.max[1] && plane.min[1] <= max[1] &&
-         min[2] <= plane.max[2] && plane.min[2] <= max[2];
+  __m128i overlapped = _mm_cmpeq_epi16(apart, _mm_setzero_si128());
+  uint32_t bits = static_cast<uint32_t>(
+      _mm_movemask_epi8(_mm_packs_epi16(overlapped, _mm_setzero_si128())));
+  return static_cast<uint8_t>(bits & ((1u << s.num_planes) - 1u));
+#else
+  uint32_t bits = 0;
+  for (uint32_t p = 0; p < s.num_planes; ++p) {
+    bool overlapped =
+        min[0] <= planes.max[0][p] && planes.min[0][p] <= max[0] &&
+        min[1] <= planes.max[1][p] && planes.min[1][p] <= max[1] &&
+        min[2] <= planes.max[2][p] && planes.min[2][p] <= max[2];
+    bits |= static_cast<uint32_t>(overlapped) << p;
+  }
+  return static_cast<uint8_t>(bits);
+#endif
 }
 
-RS_HD void sweep_reconcile_plane_pairs(World &w) {
+RS_HD void sweep_reconcile_plane_pairs(World &w,
+                                       const uint8_t *overlapped_planes) {
   const StaticWorldData &s = *w.s;
   if (s.num_planes == 0) {
     return;
@@ -185,31 +208,24 @@ RS_HD void sweep_reconcile_plane_pairs(World &w) {
   }
   for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {
     uint16_t handle = static_cast<uint16_t>(a.dyn_bodies[i].broadphase_handle);
-    const HandleEdges &edges = a.handle_edges[handle];
-    uint16_t min[3];
-    uint16_t max[3];
-    for (int axis = 0; axis < 3; ++axis) {
-      min[axis] = a.edges[axis][edges.min[axis]].pos;
-      max[axis] = a.edges[axis][edges.max[axis]].pos;
-    }
-    uint8_t held = present[handle - s.num_static_bodies - 1];
-    for (uint32_t p = 0; p < s.num_planes; ++p) {
-      const PlaneBounds &plane = s.planes[p];
-      bool overlap = plane_bounds_overlap(plane, min, max);
+    uint32_t held = present[handle - s.num_static_bodies - 1];
+    uint32_t overlapped = overlapped_planes[i];
+    for (uint32_t stale = (overlapped ^ held) | (retained[i] & ~overlapped);
+         stale != 0; stale &= stale - 1) {
+      uint32_t p = lowest_set_bit(stale);
+      uint16_t plane_handle = s.planes.handle[p];
       bool has_pair = (held >> p) & 1u;
       bool has_manifold = ((retained[i] >> p) & 1u) != 0;
-      if (overlap) {
-        if (!has_pair) {
-          pair_cache_add(w, handle, plane.handle);
-        }
+      if ((overlapped >> p) & 1u) {
+        pair_cache_add(w, handle, plane_handle);
       } else if (has_pair && has_manifold) {
-        pair_cache_remove(w, handle, plane.handle);
+        pair_cache_remove(w, handle, plane_handle);
       } else if (has_pair) {
         pair_cache_remove_provisional(
-            a, static_cast<uint32_t>(find_pair(a, plane.handle, handle)));
-      } else if (has_manifold) {
+            a, static_cast<uint32_t>(find_pair(a, plane_handle, handle)));
+      } else {
         dispatcher_release_manifold(w, a.dyn_bodies[i].world_array_idx,
-                                    w.proxy(plane.handle).client_obj_idx);
+                                    w.proxy(plane_handle).client_obj_idx);
       }
     }
   }
@@ -367,7 +383,7 @@ RS_HD void sweep_update_axis(World &w, int axis, uint16_t handle, uint16_t qmin,
   }
 }
 
-RS_HD void sweep_set_aabb(World &w, uint16_t handle, Vec3A min, Vec3A max) {
+RS_HD uint8_t sweep_set_aabb(World &w, uint16_t handle, Vec3A min, Vec3A max) {
   BroadphaseProxy &proxy = w.dyn_proxy(handle);
   proxy.aabb.min = min;
   proxy.aabb.max = max;
@@ -378,6 +394,7 @@ RS_HD void sweep_set_aabb(World &w, uint16_t handle, Vec3A min, Vec3A max) {
   sweep_update_axis(w, 0, handle, qmin[0], qmax[0]);
   sweep_update_axis(w, 1, handle, qmin[1], qmax[1]);
   sweep_update_axis(w, 2, handle, qmin[2], qmax[2]);
+  return overlapped_plane_bits(*w.s, qmin, qmax);
 }
 
 RS_HD void sweep_add_handle_edges(World &w, uint16_t handle, Aabb aabb) {

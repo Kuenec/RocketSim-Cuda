@@ -797,25 +797,28 @@ RS_HD Aabb collision_body_aabb(const RigidBody &obj) {
 
 RS_HDI void collision_apply_aabbs(World &w, const Aabb *aabbs) {
   w.a->pair_order_closed = true;
+  uint8_t overlapped_planes[k_max_dyn_bodies];
   for (uint32_t i = 0; i < w.a->num_dyn_bodies; ++i) {
     uint16_t handle =
         static_cast<uint16_t>(w.a->dyn_bodies[i].broadphase_handle);
-    sweep_set_aabb(w, handle, aabbs[i].min, aabbs[i].max);
+    overlapped_planes[i] =
+        sweep_set_aabb(w, handle, aabbs[i].min, aabbs[i].max);
     grid_update_dynamic(w, handle, aabbs[i].min);
   }
-  sweep_reconcile_plane_pairs(w);
+  sweep_reconcile_plane_pairs(w, overlapped_planes);
 }
 
 RS_HD void collision_update_aabbs(World &w) {
   w.a->pair_order_closed = true;
+  uint8_t overlapped_planes[k_max_dyn_bodies];
   for (uint32_t i = 0; i < w.a->num_dyn_bodies; ++i) {
     const RigidBody &body = w.a->dyn_bodies[i];
     const Aabb aabb = collision_body_aabb(body);
     uint16_t handle = static_cast<uint16_t>(body.broadphase_handle);
-    sweep_set_aabb(w, handle, aabb.min, aabb.max);
+    overlapped_planes[i] = sweep_set_aabb(w, handle, aabb.min, aabb.max);
     grid_update_dynamic(w, handle, aabb.min);
   }
-  sweep_reconcile_plane_pairs(w);
+  sweep_reconcile_plane_pairs(w, overlapped_planes);
 }
 
 }
