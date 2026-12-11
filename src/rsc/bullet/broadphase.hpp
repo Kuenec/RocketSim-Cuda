@@ -34,7 +34,7 @@ RS_HD void sweep_quantize_point(Vec3A point, uint16_t is_max, uint16_t *out) {
       scaled.min(Vec3A::splat(static_cast<float>(k_sweep_sentinel))),
       Vec3A::zero());
   for (int i = 0; i < 3; ++i) {
-    uint16_t q = static_cast<uint16_t>(x86_cvtt_f32_to_i32(clamped[i]));
+    uint16_t q = static_cast<uint16_t>(static_cast<int32_t>(clamped[i]));
     out[i] = static_cast<uint16_t>((q & k_sweep_handle_mask) | is_max);
   }
 }
