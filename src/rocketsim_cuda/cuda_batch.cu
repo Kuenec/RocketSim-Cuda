@@ -281,9 +281,9 @@ __global__ void resident_step_kernel(const ArenaStatic *__restrict__ st,
                                      ArenaRows arenas, StepScratch *scratch,
                                      uint32_t num_arenas,
                                      uint32_t lanes_per_arena, uint32_t ticks,
-                                     bool reset_counters) {
+                                     QueuedControls queued) {
   step_arena_block(st, arenas, scratch, num_arenas, lanes_per_arena, ticks,
-                   reset_counters, blockIdx.x, blockIdx.x, __activemask());
+                   queued, blockIdx.x, blockIdx.x, __activemask());
 }
 
 static_assert(alignof(Arena) % alignof(uint64_t) == 0);
@@ -823,7 +823,7 @@ void CudaBatch::export_state(const rocketsim_cuda::StateBuffers &out,
 }
 
 static void launch_ticks(CudaBatch::Impl &im, uint32_t ticks,
-                         bool reset_counters) {
+                         QueuedControls queued) {
   bool persistent = im.blocks > im.slot_blocks;
   if (persistent) {
     order_blocks_kernel<<<1, 32, 0, im.stream>>>(
@@ -832,12 +832,12 @@ static void launch_ticks(CudaBatch::Impl &im, uint32_t ticks,
     check(cudaGetLastError(), "order kernel launch");
     persistent_step_kernel<<<im.slot_blocks, im.block_size, 0, im.stream>>>(
         im.device_view.get(), im.arena_rows(), im.scratch.get(), im.num_arenas,
-        im.lanes_per_arena, ticks, reset_counters, im.blocks,
-        im.block_order.get(), im.block_cycles.get(), im.next_block.get());
+        im.lanes_per_arena, ticks, queued, im.blocks, im.block_order.get(),
+        im.block_cycles.get(), im.next_block.get());
   } else {
     resident_step_kernel<<<im.blocks, im.block_size, 0, im.stream>>>(
         im.device_view.get(), im.arena_rows(), im.scratch.get(), im.num_arenas,
-        im.lanes_per_arena, ticks, reset_counters);
+        im.lanes_per_arena, ticks, queued);
   }
   check(cudaGetLastError(), "step kernel launch");
 }
@@ -854,19 +854,11 @@ void CudaBatch::step(uint32_t ticks) {
     check(cudaEventRecord(im.launch_events[2 * im.timed_launches], im.stream),
           "launch start event");
   }
-  if (queued) {
-    uint32_t total = im.num_arenas * im.queued_cars_per_arena;
-    launch_ticks(im, im.queued_after, true);
-    controls_kernel<<<grid_for(total, 256), 256, 0, im.stream>>>(
-        im.arena_rows(), im.queued_controls.get(), nullptr,
-        im.queued_cars_per_arena, total);
-    check(cudaGetLastError(), "queued controls kernel launch");
-    if (ticks > im.queued_after) {
-      launch_ticks(im, ticks - im.queued_after, false);
-    }
-  } else {
-    launch_ticks(im, ticks, true);
-  }
+  launch_ticks(im, ticks,
+               queued
+                   ? QueuedControls{im.queued_controls.get(),
+                                    im.queued_cars_per_arena, im.queued_after}
+                   : QueuedControls{});
   if (timed) {
     check(
         cudaEventRecord(im.launch_events[2 * im.timed_launches + 1], im.stream),
