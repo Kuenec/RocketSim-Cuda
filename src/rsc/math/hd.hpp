@@ -199,7 +199,7 @@ RS_HDI void prefetch_l1(const void *p) {
 #ifdef __CUDA_ARCH__
   asm volatile("prefetch.global.L1 [%0];" : : "l"(p) : "memory");
 #else
-  static_cast<void>(p);
+  __builtin_prefetch(p);
 #endif
 }
 

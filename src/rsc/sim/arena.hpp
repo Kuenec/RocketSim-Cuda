@@ -870,6 +870,7 @@ RS_HD void arena_give_due_pad_boosts(const ArenaStatic &st, Arena &a) {
     return;
   }
   for (uint32_t c = 0; c < a.num_cars; ++c) {
+    prefetch_l1(&a.pad_sweeps[c].has_frame);
     int32_t pad = a.won_pad_by_car[c];
     if (pad_give_due_boost(st.pads, a.pads, pad, a.cars[c], a.mutators,
                            a.tick_count)) {
