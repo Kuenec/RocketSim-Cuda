@@ -229,7 +229,7 @@ struct RigidBody {
     update_transform_flags();
   }
 
-  RS_HD void set_world_trans_and_rot(Affine3A t, Quat q) {
+  RS_HD Affine3A set_world_trans_and_rot(Affine3A t, Quat q) {
     if (collision_flags & k_flag_no_angular_motion) {
       t.matrix3 = Mat3A::identity();
       q = Quat::identity();
@@ -238,6 +238,7 @@ struct RigidBody {
     world_quat = q;
     basis_rotation_known = false;
     update_transform_flags();
+    return t;
   }
 
   RS_HD Quat basis_rotation() {
@@ -328,8 +329,7 @@ struct RigidBody {
 
   RS_HD void set_center_of_mass_trans_and_rot(const Affine3A &xform,
                                               Quat quat) {
-    set_world_trans_and_rot(xform, quat);
-    interp_world_trans = world_trans;
+    interp_world_trans = set_world_trans_and_rot(xform, quat);
     update_inertia_tensor();
   }
 
