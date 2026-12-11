@@ -690,6 +690,7 @@ RS_HD void arena_tick_front_items(const ArenaStatic &st, Arena &a,
     }
     front_item_finish(a, w, sc, st.mode, item, *bodies[item]);
   }
+  prefetch_l1(&a.phys.gravity);
 }
 
 RS_HD void arena_push_car_landed(Arena &a, uint32_t c) {
