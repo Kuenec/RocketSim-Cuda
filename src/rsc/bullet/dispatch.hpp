@@ -804,15 +804,20 @@ RS_HDI void collision_apply_aabbs(World &w, const Aabb *aabbs) {
     held[i] = sweep_held_bounds(a, handle);
     w.dyn_proxy(handle).aabb = aabbs[i];
   }
+  PlanePairs planes = sweep_plane_pairs(w);
   uint8_t overlapped_planes[k_max_dyn_bodies];
+  bool sorted = false;
   for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {
     uint16_t handle = static_cast<uint16_t>(a.dyn_bodies[i].broadphase_handle);
     grid_update_dynamic(w, handle, aabbs[i].min);
     QuantizedAabb bounds = sweep_quantize_aabb(aabbs[i]);
-    sweep_set_bounds(w, handle, held[i], bounds);
+    sorted |= sweep_set_bounds(w, handle, held[i], bounds);
     overlapped_planes[i] = overlapped_plane_bits(*w.s, bounds.min, bounds.max);
   }
-  sweep_reconcile_plane_pairs(w, overlapped_planes);
+  if (sorted) {
+    planes = sweep_plane_pairs(w);
+  }
+  sweep_reconcile_plane_pairs(w, planes, overlapped_planes);
 }
 
 RS_HD void collision_update_aabbs(World &w) {

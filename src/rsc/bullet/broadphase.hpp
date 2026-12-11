@@ -185,42 +185,55 @@ RS_HD uint8_t overlapped_plane_bits(const StaticWorldData &s,
 #endif
 }
 
-RS_HD void sweep_reconcile_plane_pairs(World &w,
-                                       const uint8_t *overlapped_planes) {
+struct PlanePairs {
+  uint8_t present[k_max_dyn_bodies];
+  uint8_t retained[k_max_dyn_bodies];
+};
+
+RS_HD PlanePairs sweep_plane_pairs(const World &w) {
   const StaticWorldData &s = *w.s;
+  const ArenaPhysics &a = *w.a;
+  PlanePairs planes = {};
   if (s.num_planes == 0) {
-    return;
+    return planes;
   }
-  ArenaPhysics &a = *w.a;
-  uint8_t present[k_max_dyn_bodies] = {};
   for (uint32_t i = 0; i < a.num_pairs; ++i) {
     BroadphasePair pair = a.pairs[i];
     if (pair.proxy0 <= s.num_static_bodies &&
         pair.proxy1 > s.num_static_bodies) {
-      present[pair.proxy1 - s.num_static_bodies - 1] |=
+      planes.present[pair.proxy1 - s.num_static_bodies - 1] |=
           s.plane_bit_by_body[w.proxy(pair.proxy0).client_obj_idx];
     }
   }
-  uint8_t retained[k_max_dyn_bodies] = {};
   for (uint32_t m = 0; m < a.num_manifolds; ++m) {
     uint32_t body0 = manifold_key_body0(a.manifold_keys[m]);
     uint32_t body1 = manifold_key_body1(a.manifold_keys[m]);
     if (body0 < s.num_static_bodies && body1 >= s.num_static_bodies) {
-      retained[body1 - s.num_static_bodies] |= s.plane_bit_by_body[body0];
+      planes.retained[body1 - s.num_static_bodies] |=
+          s.plane_bit_by_body[body0];
     } else if (body1 < s.num_static_bodies && body0 >= s.num_static_bodies) {
-      retained[body0 - s.num_static_bodies] |= s.plane_bit_by_body[body1];
+      planes.retained[body0 - s.num_static_bodies] |=
+          s.plane_bit_by_body[body1];
     }
   }
+  return planes;
+}
+
+RS_HD void sweep_reconcile_plane_pairs(World &w, const PlanePairs &planes,
+                                       const uint8_t *overlapped_planes) {
+  const StaticWorldData &s = *w.s;
+  ArenaPhysics &a = *w.a;
   for (uint32_t i = 0; i < a.num_dyn_bodies; ++i) {
     uint16_t handle = static_cast<uint16_t>(a.dyn_bodies[i].broadphase_handle);
-    uint32_t held = present[handle - s.num_static_bodies - 1];
+    uint32_t held = planes.present[handle - s.num_static_bodies - 1];
+    uint32_t retained = planes.retained[i];
     uint32_t overlapped = overlapped_planes[i];
-    for (uint32_t stale = (overlapped ^ held) | (retained[i] & ~overlapped);
+    for (uint32_t stale = (overlapped ^ held) | (retained & ~overlapped);
          stale != 0; stale &= stale - 1) {
       uint32_t p = lowest_set_bit(stale);
       uint16_t plane_handle = s.planes.handle[p];
       bool has_pair = (held >> p) & 1u;
-      bool has_manifold = ((retained[i] >> p) & 1u) != 0;
+      bool has_manifold = ((retained >> p) & 1u) != 0;
       if ((overlapped >> p) & 1u) {
         pair_cache_add(w, handle, plane_handle);
       } else if (has_pair && has_manifold) {
@@ -384,7 +397,7 @@ RS_HOST_NOINLINE RS_HD void sweep_sort_axis(World &w, int axis,
   }
 }
 
-RS_HDI void sweep_update_axis(World &w, int axis, uint16_t handle,
+RS_HDI bool sweep_update_axis(World &w, int axis, uint16_t handle,
                               const QuantizedAabb &held,
                               const QuantizedAabb &bounds) {
   int32_t dmin = static_cast<int32_t>(bounds.min[axis]) -
@@ -392,7 +405,7 @@ RS_HDI void sweep_update_axis(World &w, int axis, uint16_t handle,
   int32_t dmax = static_cast<int32_t>(bounds.max[axis]) -
                  static_cast<int32_t>(held.max[axis]);
   if (dmin == 0 && dmax == 0) {
-    return;
+    return false;
   }
   ArenaPhysics &a = *w.a;
   SweepEdge *edges = a.edges[axis];
@@ -402,9 +415,10 @@ RS_HDI void sweep_update_axis(World &w, int axis, uint16_t handle,
   edges[max_edge].pos = bounds.max[axis];
   if (sweep_edge_in_order(edges, min_edge) &&
       sweep_edge_in_order(edges, max_edge)) {
-    return;
+    return false;
   }
   sweep_sort_axis(w, axis, min_edge, max_edge, dmin, dmax);
+  return true;
 }
 
 RS_HD QuantizedAabb sweep_quantize_aabb(const Aabb &aabb) {
@@ -424,12 +438,13 @@ RS_HD QuantizedAabb sweep_held_bounds(const ArenaPhysics &a, uint16_t handle) {
   return held;
 }
 
-RS_HD void sweep_set_bounds(World &w, uint16_t handle,
+RS_HD bool sweep_set_bounds(World &w, uint16_t handle,
                             const QuantizedAabb &held,
                             const QuantizedAabb &bounds) {
-  sweep_update_axis(w, 0, handle, held, bounds);
-  sweep_update_axis(w, 1, handle, held, bounds);
-  sweep_update_axis(w, 2, handle, held, bounds);
+  bool sorted = sweep_update_axis(w, 0, handle, held, bounds);
+  sorted |= sweep_update_axis(w, 1, handle, held, bounds);
+  sorted |= sweep_update_axis(w, 2, handle, held, bounds);
+  return sorted;
 }
 
 RS_HD void sweep_add_handle_edges(World &w, uint16_t handle, Aabb aabb) {
