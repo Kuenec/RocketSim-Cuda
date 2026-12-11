@@ -355,20 +355,16 @@ RS_HD void sweep_sort_max_down(World &w, int axis, uint16_t edge,
   }
 }
 
-RS_HD void sweep_update_axis(World &w, int axis, uint16_t handle, uint16_t qmin,
-                             uint16_t qmax) {
-  ArenaPhysics &a = *w.a;
-  uint16_t min_edge = a.handle_edges[handle].min[axis];
-  uint16_t max_edge = a.handle_edges[handle].max[axis];
-  int32_t dmin = static_cast<int32_t>(qmin) -
-                 static_cast<int32_t>(a.edges[axis][min_edge].pos);
-  int32_t dmax = static_cast<int32_t>(qmax) -
-                 static_cast<int32_t>(a.edges[axis][max_edge].pos);
-  if (dmin == 0 && dmax == 0) {
-    return;
-  }
-  a.edges[axis][min_edge].pos = qmin;
-  a.edges[axis][max_edge].pos = qmax;
+RS_HDI bool sweep_edge_in_order(const SweepEdge *edges, uint16_t edge) {
+  uint16_t pos = edges[edge].pos;
+  SweepEdge next = edges[edge + 1];
+  return edges[edge - 1].pos <= pos && (pos < next.pos || next.handle == 0);
+}
+
+RS_HOST_NOINLINE RS_HD void sweep_sort_axis(World &w, int axis,
+                                            uint16_t min_edge,
+                                            uint16_t max_edge, int32_t dmin,
+                                            int32_t dmax) {
   if (dmin < 0) {
     sweep_sort_min_down(w, axis, min_edge, true);
   }
@@ -381,6 +377,28 @@ RS_HD void sweep_update_axis(World &w, int axis, uint16_t handle, uint16_t qmin,
   if (dmax < 0) {
     sweep_sort_max_down(w, axis, max_edge, true);
   }
+}
+
+RS_HDI void sweep_update_axis(World &w, int axis, uint16_t handle,
+                              uint16_t qmin, uint16_t qmax) {
+  ArenaPhysics &a = *w.a;
+  SweepEdge *edges = a.edges[axis];
+  uint16_t min_edge = a.handle_edges[handle].min[axis];
+  uint16_t max_edge = a.handle_edges[handle].max[axis];
+  int32_t dmin =
+      static_cast<int32_t>(qmin) - static_cast<int32_t>(edges[min_edge].pos);
+  int32_t dmax =
+      static_cast<int32_t>(qmax) - static_cast<int32_t>(edges[max_edge].pos);
+  if (dmin == 0 && dmax == 0) {
+    return;
+  }
+  edges[min_edge].pos = qmin;
+  edges[max_edge].pos = qmax;
+  if (sweep_edge_in_order(edges, min_edge) &&
+      sweep_edge_in_order(edges, max_edge)) {
+    return;
+  }
+  sweep_sort_axis(w, axis, min_edge, max_edge, dmin, dmax);
 }
 
 RS_HD uint8_t sweep_set_aabb(World &w, uint16_t handle, Vec3A min, Vec3A max) {
