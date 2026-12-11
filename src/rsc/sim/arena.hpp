@@ -19,7 +19,6 @@ namespace rsc {
 
 inline constexpr int k_max_records = 160;
 inline constexpr uint32_t k_job_records = 32;
-inline constexpr int k_max_ball_world_records = 32;
 inline constexpr int k_max_normal_groups = 64;
 
 inline constexpr int k_max_events = 192;
@@ -112,12 +111,6 @@ struct ContactRecord {
   Vec3A pos_world_on_a;
   Vec3A pos_world_on_b;
   Vec3A normal_world_on_b;
-};
-
-struct BallWorldRecord {
-  uint32_t rb;
-  Vec3A point;
-  Vec3A normal;
 };
 
 struct WorldNormalGroup {
@@ -243,8 +236,6 @@ struct StepScratch {
   PadUpdateScratch pads;
   int num_records;
   ContactRecord records[k_max_records];
-  int num_ball_world;
-  BallWorldRecord ball_world[k_max_ball_world_records];
   int num_groups;
   WorldNormalGroup groups[k_max_normal_groups];
   PairPlan pair_plans[k_max_pairs];
@@ -263,7 +254,6 @@ enum class RecordSink : uint8_t { Records, Job };
 struct ContactTracker {
   World w;
   StepScratch *sc;
-  bool ball_only;
   RecordSink sink;
   uint32_t job;
 
@@ -274,7 +264,7 @@ struct ContactTracker {
   RS_HD ContactTracker job_tracker(uint32_t j) const {
     sc->job_records[j].count = 0;
     sc->job_records[j].overflow = false;
-    return {w, sc, ball_only, RecordSink::Job, j};
+    return {w, sc, RecordSink::Job, j};
   }
 
   RS_HD Epa2 &epa_workspace() const { return sc->epa; }
@@ -341,19 +331,7 @@ struct ContactTracker {
                a.shape.kind == ShapeKind::Sphere) {
       cp.is_special = true;
     }
-    if (ball_only && a.user_idx == UserInfoType::Ball &&
-        b.user_idx == UserInfoType::None && b.is_static_obj()) {
-      if (sink == RecordSink::Job) {
-        sc->job_records[job].overflow = true;
-      } else if (sc->num_ball_world >= k_max_ball_world_records) {
-        w.flag_error(k_error_records_overflow);
-      } else {
-        sc->ball_world[sc->num_ball_world++] = {
-            a.world_array_idx, cp.pos_world_on_b, cp.normal_world_on_b};
-      }
-    } else {
-      push_record(swap, a.world_array_idx, b.world_array_idx, cp);
-    }
+    push_record(swap, a.world_array_idx, b.world_array_idx, cp);
     if (idx >= 0) {
       adjust_internal_edge_contacts(w, cp, b, idx);
     }
@@ -1007,63 +985,52 @@ RS_HD void arena_tick_contacts(const ArenaStatic &st, Arena &a,
                                StepScratch &sc) {
   using namespace consts;
   World w = arena_world(st, a);
-  if (a.ball_only) {
-    for (int i = 0; i < sc.num_ball_world; ++i) {
-      BallWorldRecord r = sc.ball_world[i];
-      Vec3A contact_point = r.point * bt_to_uu;
-      ball_on_world_hit(a.ball, w.dyn_body(r.rb), st.mode, r.normal);
-      arena_push_event(a, ArenaEventKind::BallHitWorld, 0, 0, false,
-                       contact_point, r.normal);
-    }
-  } else {
-    for (uint32_t c = 0; c < a.num_cars; ++c) {
-      sc.ball_extra_hits[c].pending = false;
-    }
-    for (int i = 0; i < sc.num_records; ++i) {
-      ContactRecord c = sc.records[i];
-      const RigidBody &rb_a = w.body(c.a);
-      const RigidBody &rb_b = w.body(c.b);
-      UserInfoType ua = rb_a.user_idx;
-      UserInfoType ub = rb_b.user_idx;
-      uint32_t pa = rb_a.user_pointer;
-      uint32_t pb = rb_b.user_pointer;
-      if (ua == UserInfoType::Car) {
-        if (ub == UserInfoType::Ball) {
-          Vec3A extra_hit_vel;
-          if (ball_on_hit(a.ball, a.cars[pa], st.mode, a.mutators, a.tick_count,
-                          st.world, sc.ball_tick_start_vel,
-                          sc.tick_start[pa].vel, sc.tick_start_basis[pa],
-                          extra_hit_vel)) {
-            sc.ball_extra_hits[pa] = {true, a.num_events, extra_hit_vel};
-          }
-          Vec3A contact_point =
-              (c.is_swap ? c.pos_world_on_a : c.pos_world_on_b) * bt_to_uu;
-          arena_push_event(a, ArenaEventKind::CarHitBall, pa, 0, false,
-                           contact_point, Vec3A::zero());
-        } else if (ub == UserInfoType::Car) {
-          arena_on_car_car(a, st.world, sc.tick_start_basis, sc.tick_start,
-                           sc.epa, pa, pb, c);
-        } else {
-          arena_push_event(a, ArenaEventKind::CarHitWorld, pa, 0, false,
-                           c.pos_world_on_b * bt_to_uu, c.normal_world_on_b);
-          a.cars[pa].state.cache.has_world_contact_normal = true;
-          a.cars[pa].state.cache.world_contact_normal = c.normal_world_on_b;
+  for (uint32_t c = 0; c < a.num_cars; ++c) {
+    sc.ball_extra_hits[c].pending = false;
+  }
+  for (int i = 0; i < sc.num_records; ++i) {
+    ContactRecord c = sc.records[i];
+    const RigidBody &rb_a = w.body(c.a);
+    const RigidBody &rb_b = w.body(c.b);
+    UserInfoType ua = rb_a.user_idx;
+    UserInfoType ub = rb_b.user_idx;
+    uint32_t pa = rb_a.user_pointer;
+    uint32_t pb = rb_b.user_pointer;
+    if (ua == UserInfoType::Car) {
+      if (ub == UserInfoType::Ball) {
+        Vec3A extra_hit_vel;
+        if (ball_on_hit(a.ball, a.cars[pa], st.mode, a.mutators, a.tick_count,
+                        st.world, sc.ball_tick_start_vel, sc.tick_start[pa].vel,
+                        sc.tick_start_basis[pa], extra_hit_vel)) {
+          sc.ball_extra_hits[pa] = {true, a.num_events, extra_hit_vel};
         }
-      } else if (ua == UserInfoType::Ball) {
-        if (ub == UserInfoType::DropshotTile) {
-          ball_on_dropshot_tile_collision(a.ball, a.tiles, pb, a.tick_count);
-        } else if (ub == UserInfoType::None) {
-          Vec3A contact_point = c.pos_world_on_b * bt_to_uu;
-          ball_on_world_hit(a.ball, w.dyn_body(c.a), st.mode,
-                            c.normal_world_on_b);
-          arena_push_event(a, ArenaEventKind::BallHitWorld, 0, 0, false,
-                           contact_point, c.normal_world_on_b);
-        }
+        Vec3A contact_point =
+            (c.is_swap ? c.pos_world_on_a : c.pos_world_on_b) * bt_to_uu;
+        arena_push_event(a, ArenaEventKind::CarHitBall, pa, 0, false,
+                         contact_point, Vec3A::zero());
+      } else if (ub == UserInfoType::Car) {
+        arena_on_car_car(a, st.world, sc.tick_start_basis, sc.tick_start,
+                         sc.epa, pa, pb, c);
+      } else {
+        arena_push_event(a, ArenaEventKind::CarHitWorld, pa, 0, false,
+                         c.pos_world_on_b * bt_to_uu, c.normal_world_on_b);
+        a.cars[pa].state.cache.has_world_contact_normal = true;
+        a.cars[pa].state.cache.world_contact_normal = c.normal_world_on_b;
+      }
+    } else if (ua == UserInfoType::Ball) {
+      if (ub == UserInfoType::DropshotTile) {
+        ball_on_dropshot_tile_collision(a.ball, a.tiles, pb, a.tick_count);
+      } else if (ub == UserInfoType::None) {
+        Vec3A contact_point = c.pos_world_on_b * bt_to_uu;
+        ball_on_world_hit(a.ball, w.dyn_body(c.a), st.mode,
+                          c.normal_world_on_b);
+        arena_push_event(a, ArenaEventKind::BallHitWorld, 0, 0, false,
+                         contact_point, c.normal_world_on_b);
       }
     }
-    arena_update_world_contact_normal(a, sc);
-    arena_apply_ball_extra_hits(a, sc, w.dyn_body(a.ball.rigid_body_idx));
   }
+  arena_update_world_contact_normal(a, sc);
+  arena_apply_ball_extra_hits(a, sc, w.dyn_body(a.ball.rigid_body_idx));
 }
 
 RS_HD void arena_give_pad_boosts(const ArenaStatic &st, Arena &a,
@@ -1398,7 +1365,6 @@ RS_HD void arena_step_tick(const ArenaStatic &st, Arena &a, StepScratch &sc,
   if (lanes.leader()) {
     ball_pre_tick_update(a.ball, w.dyn_body(a.ball.rigid_body_idx), st.mode);
     sc.num_records = 0;
-    sc.num_ball_world = 0;
     sc.num_groups = 0;
     a.phys.ball_only = a.ball_only;
   }
@@ -1416,7 +1382,7 @@ RS_HD void arena_step_tick(const ArenaStatic &st, Arena &a, StepScratch &sc,
                             PredictedBodies::NonCars);
   }
   lanes.barrier();
-  ContactTracker tracker{w, &sc, a.ball_only, RecordSink::Records, 0};
+  ContactTracker tracker{w, &sc, RecordSink::Records, 0};
   if (lanes.leader()) {
     if constexpr (Lanes::k_cooperative) {
       collision_apply_aabbs(w, sc.body_aabbs);
