@@ -374,7 +374,6 @@ struct CarRayLanes {
 };
 
 struct RayCells {
-  Aabb ray_aabb;
   uint32_t idxs[4];
   uint32_t coords[4][3];
   uint32_t unique;
@@ -384,14 +383,19 @@ RS_HD Aabb shfl_aabb(const CarRayLanes &lanes, const Aabb &box, uint32_t src) {
   return {lanes.shfl(box.min, src), lanes.shfl(box.max, src)};
 }
 
-RS_HD RayCells ray_cells_lanes(const StaticWorldData &s, Vec3A own_from,
-                               Vec3A own_to, const CarRayLanes &lanes) {
-  RayCells cells;
+RS_HD Aabb ray_aabb_lanes(Vec3A own_from, Vec3A own_to,
+                          const CarRayLanes &lanes) {
   Aabb own_segment{own_from.min(own_to), own_from.max(own_to)};
-  cells.ray_aabb = shfl_aabb(lanes, own_segment, 0);
+  Aabb ray_aabb = shfl_aabb(lanes, own_segment, 0);
   for (uint32_t i = 1; i < 4; ++i) {
-    cells.ray_aabb = cells.ray_aabb.combine(shfl_aabb(lanes, own_segment, i));
+    ray_aabb = ray_aabb.combine(shfl_aabb(lanes, own_segment, i));
   }
+  return ray_aabb;
+}
+
+RS_HD RayCells ray_cells_lanes(const StaticWorldData &s, Vec3A own_from,
+                               const CarRayLanes &lanes) {
+  RayCells cells;
   cells.unique = 0;
   uint32_t own[3];
   grid_cell_indices(s, own_from, own);
@@ -409,6 +413,20 @@ RS_HD RayCells ray_cells_lanes(const StaticWorldData &s, Vec3A own_from,
     }
   }
   return cells;
+}
+
+RS_HD bool wheel_rays_reach_grid_bodies(const World &w, const Aabb &ray_aabb) {
+  const Aabb &open = w.s->open_space;
+  if (!(ray_aabb.min.cmpgt(open.min).all() &&
+        ray_aabb.max.cmplt(open.max).all())) {
+    return true;
+  }
+  for (uint32_t d = 0; d < w.a->num_dyn_bodies; ++d) {
+    if (!wheel_ray_casts_directly(w.a->dyn_bodies[d].shape.kind)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 template <typename Filter, typename RayLanes>
@@ -578,12 +596,14 @@ RS_HD void wheel_ray_dynamics(const World &w, int ignore_obj_world_idx,
 RS_HD void wheel_ray_test(const World &w, const Vec3A *ray_from,
                           const Vec3A *ray_to, QuadRayResult &result) {
   Aabb ray_aabb = QuadRayInfo::make(ray_from, ray_to).aabb;
-  uint32_t bodies[k_max_handles];
-  uint32_t num_bodies =
-      gather_ray_bodies(w, ray_from, ray_aabb, result, bodies);
-  for (uint32_t k = 0; k < num_bodies; ++k) {
-    quad_ray_test_body(w, ray_from, ray_to, w.body(bodies[k]),
-                       static_cast<int>(bodies[k]), result);
+  if (wheel_rays_reach_grid_bodies(w, ray_aabb)) {
+    uint32_t bodies[k_max_handles];
+    uint32_t num_bodies =
+        gather_ray_bodies(w, ray_from, ray_aabb, result, bodies);
+    for (uint32_t k = 0; k < num_bodies; ++k) {
+      quad_ray_test_body(w, ray_from, ray_to, w.body(bodies[k]),
+                         static_cast<int>(bodies[k]), result);
+    }
   }
   wheel_ray_dynamics(w, result.ignore_obj_world_idx, ray_from, ray_to, 4,
                      ray_aabb, [&](int i, int obj_idx, Vec3A n, float f) {
@@ -769,23 +789,26 @@ RS_HD void single_ray_test_shape(const World &w, const RigidBody &co,
 
 RS_HD void lane_wheel_ray_test(const World &w, Vec3A own_from, Vec3A own_to,
                                const CarRayLanes &lanes, SingleRay &result) {
-  RayCells cells = ray_cells_lanes(*w.s, own_from, own_to, lanes);
-  uint32_t bodies[k_max_handles];
-  uint32_t num_bodies =
-      gather_cell_bodies(w, cells.ray_aabb, cells.idxs, cells.coords,
-                         cells.unique, result, lanes, bodies);
-  for (uint32_t k = 0; k < num_bodies; ++k) {
-    const RigidBody &co = w.body(bodies[k]);
-    Vec3A from_local;
-    Vec3A to_local;
-    Aabb ray_aabb;
-    single_ray_lane_frame(co, own_from, own_to, cells.ray_aabb, lanes,
-                          from_local, to_local, ray_aabb);
-    single_ray_test_shape(w, co, static_cast<int>(bodies[k]), from_local,
-                          to_local, ray_aabb, result);
+  Aabb ray_aabb = ray_aabb_lanes(own_from, own_to, lanes);
+  if (wheel_rays_reach_grid_bodies(w, ray_aabb)) {
+    RayCells cells = ray_cells_lanes(*w.s, own_from, lanes);
+    uint32_t bodies[k_max_handles];
+    uint32_t num_bodies =
+        gather_cell_bodies(w, ray_aabb, cells.idxs, cells.coords, cells.unique,
+                           result, lanes, bodies);
+    for (uint32_t k = 0; k < num_bodies; ++k) {
+      const RigidBody &co = w.body(bodies[k]);
+      Vec3A from_local;
+      Vec3A to_local;
+      Aabb local_aabb;
+      single_ray_lane_frame(co, own_from, own_to, ray_aabb, lanes, from_local,
+                            to_local, local_aabb);
+      single_ray_test_shape(w, co, static_cast<int>(bodies[k]), from_local,
+                            to_local, local_aabb, result);
+    }
   }
   wheel_ray_dynamics(w, result.ignore_obj_world_idx, &own_from, &own_to, 1,
-                     cells.ray_aabb, [&](int, int obj_idx, Vec3A n, float f) {
+                     ray_aabb, [&](int, int obj_idx, Vec3A n, float f) {
                        result.add_single_result(obj_idx, n, f);
                      });
 }

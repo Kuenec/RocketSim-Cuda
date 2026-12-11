@@ -805,6 +805,36 @@ uint32_t world_add_dynamic_body(World &w, RigidBody body, uint8_t group,
   return body_idx;
 }
 
+Aabb open_space_around(Vec3A seed, Aabb space,
+                       const std::vector<BroadphaseProxy> &proxies) {
+  for (const BroadphaseProxy &proxy : proxies) {
+    if (!space.intersects(proxy.aabb)) {
+      continue;
+    }
+    Aabb widest{seed, seed};
+    float widest_volume = 0.0f;
+    for (int axis = 0; axis < 3; ++axis) {
+      for (bool above : {false, true}) {
+        Aabb cut = space;
+        if (above && proxy.aabb.min[axis] > seed[axis]) {
+          cut.max[axis] = proxy.aabb.min[axis];
+        } else if (!above && proxy.aabb.max[axis] < seed[axis]) {
+          cut.min[axis] = proxy.aabb.max[axis];
+        } else {
+          continue;
+        }
+        Vec3A reach = (seed - cut.min).min(cut.max - seed);
+        float volume = reach.x * reach.y * reach.z;
+        if (volume > widest_volume) {
+          widest = cut;
+          widest_volume = volume;
+        }
+      }
+    }
+    space = widest;
+  }
+  return space;
+}
 }
 
 float grid_cell_size_uu(const ArenaSetup &setup) {
@@ -1058,6 +1088,8 @@ void HostStatic::build_grid() {
   sw.grid_max = setup_.max_pos * uu_to_bt;
   sw.cell_size = cell_size_uu * uu_to_bt;
   sw.cell_size_sq = sw.cell_size * sw.cell_size;
+  Aabb grid{sw.grid_min, sw.grid_max};
+  sw.open_space = open_space_around(grid.center(), grid, static_proxies);
   Vec3A counts = (sw.grid_max - sw.grid_min) / sw.cell_size;
   uint64_t total = 1;
   for (int i = 0; i < 3; ++i) {

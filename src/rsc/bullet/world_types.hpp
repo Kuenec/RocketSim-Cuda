@@ -100,6 +100,7 @@ struct StaticWorldData {
   uint32_t num_cells[3];
   uint32_t cell_mask_words;
   const uint32_t *cell_static_masks;
+  Aabb open_space;
   const float *sin_table;
 };
 
