@@ -1,6 +1,6 @@
 # RocketSim-CUDA V3
 
-A bit-exact C++ and CUDA port of [RocketSim](https://github.com/ZealanL/RocketSim) v0.3.6. It steps batches of arenas on the CPU, the GPU, or both, supports every game mode and car body with up to 8 cars per arena, and is verified bit for bit against the upstream crate after every tick.
+A bit-exact C++ and CUDA port of [RocketSim](https://github.com/ZealanL/RocketSim) v0.4.2. It steps batches of arenas on the CPU, the GPU, or both, supports every game mode and car body with up to 8 cars per arena, and is verified bit for bit against the upstream crate after every tick.
 
 ## Build
 
@@ -72,10 +72,10 @@ Soccar 1v1, millions of arena-ticks per second, Ryzen 7 7700X and RTX 5070.
 
 | Arenas | Upstream, 1 thread | CPU, 1 thread | CPU, 16 threads | CUDA | Hybrid |
 | --- | --- | --- | --- | --- | --- |
-| 100 | 0.98 | 0.99 | 6.90 | 1.26 | 5.06 |
-| 1,000 | 0.74 | 0.85 | 8.61 | 5.84 | 8.83 |
-| 10,000 | 0.72 | 0.84 | 7.42 | 13.46 | 17.06 |
-| 20,000 | 0.72 | 0.83 | 7.32 | 13.58 | 17.53 |
+| 100 | 0.76 | 0.85 | 6.25 | 1.00 | 4.27 |
+| 1,000 | 0.60 | 0.76 | 7.78 | 5.26 | 7.31 |
+| 10,000 | 0.61 | 0.75 | 7.34 | 10.68 | 15.17 |
+| 20,000 | 0.61 | 0.77 | 7.28 | 11.57 | 16.92 |
 
 ## License
 

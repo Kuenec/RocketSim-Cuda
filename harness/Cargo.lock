@@ -152,6 +152,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 [[package]]
 name = "rocketsim"
 version = "0.4.2"
+source = "git+https://github.com/ZealanL/RocketSim?tag=v0.4.2#6a7bfab66049f98d0b5e97db8c9d04ab7b30e363"
 dependencies = [
  "arrayvec",
  "byteorder",
@@ -166,6 +167,7 @@ dependencies = [
 [[package]]
 name = "rocketsim_test"
 version = "0.4.2"
+source = "git+https://github.com/ZealanL/RocketSim?tag=v0.4.2#6a7bfab66049f98d0b5e97db8c9d04ab7b30e363"
 dependencies = [
  "byteorder",
  "fastrand",
