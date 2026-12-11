@@ -872,7 +872,7 @@ HostStatic::HostStatic(const MeshLibrary &library, const ArenaSetup &setup)
   }
   a.num_edges = 2;
   a.next_new_handle = 1;
-  World w{&view_.world, &a};
+  World w{&view_.world, &a, nullptr};
   for (uint32_t i = 0; i < view_.world.num_static_bodies; ++i) {
     uint16_t handle = a.next_new_handle++;
     a.num_handles += 1;

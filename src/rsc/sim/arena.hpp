@@ -385,7 +385,7 @@ struct ContactTracker {
 };
 
 RS_HDI World arena_world(const ArenaStatic &st, Arena &a) {
-  return {&st.world, &a.phys};
+  return {&st.world, &a.phys, nullptr};
 }
 
 RS_HD bool arena_is_ball_scored(const ArenaStatic &st, const Arena &a) {
@@ -744,15 +744,25 @@ RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
   }
   Quat tick_start_rots[k_max_cars];
   body_tick_start_quats(bodies, num_running, tick_start_rots);
-  for (uint32_t k = 0; k < num_running; ++k) {
-    uint32_t c = running[k];
-    car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
-                        sc.tick_start[c].vel, tick_start_rots[k],
-                        sc.tick_start_basis, precast ? sc.rays[c] : nullptr,
-                        nullptr);
-    if (!sc.was_on_ground[c] && a.cars[c].state.cache.is_on_ground) {
-      arena_push_car_landed(a, c);
+  auto finish_cars = [&](World &world) {
+    for (uint32_t k = 0; k < num_running; ++k) {
+      uint32_t c = running[k];
+      car_pre_tick_finish(a.cars[c], world, a.mutators, sc.pre_ticks[c],
+                          sc.tick_start[c].vel, tick_start_rots[k],
+                          sc.tick_start_basis, precast ? sc.rays[c] : nullptr,
+                          nullptr);
+      if (!sc.was_on_ground[c] && a.cars[c].state.cache.is_on_ground) {
+        arena_push_car_landed(a, c);
+      }
     }
+  };
+  if constexpr (Lanes::k_cooperative) {
+    finish_cars(w);
+  } else {
+    Aabb car_bounds[k_max_dyn_bodies];
+    wheel_ray_car_bounds(w, car_bounds);
+    World bounded{w.s, w.a, car_bounds};
+    finish_cars(bounded);
   }
 }
 

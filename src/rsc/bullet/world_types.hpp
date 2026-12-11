@@ -137,6 +137,7 @@ struct ArenaPhysics {
 struct World {
   const StaticWorldData *s;
   ArenaPhysics *a;
+  const Aabb *wheel_ray_car_bounds;
 
   RS_HDI uint32_t num_static() const { return s->num_static_bodies; }
 

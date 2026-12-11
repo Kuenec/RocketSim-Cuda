@@ -544,6 +544,16 @@ RS_HOST_NOINLINE RS_HD uint32_t gather_ray_bodies(const World &w,
                             (1u << count) - 1u, filter, SoloRayLanes{}, bodies);
 }
 
+RS_HD void wheel_ray_car_bounds(const World &w, Aabb *bounds) {
+  for (uint32_t d = 0; d < w.a->num_dyn_bodies; ++d) {
+    const RigidBody &body = w.a->dyn_bodies[d];
+    if (body.shape.kind == ShapeKind::Compound) {
+      bounds[d] = WheelRayCar::make(body.shape.compound, body.world_trans)
+                      .padded_bounds();
+    }
+  }
+}
+
 template <typename Report>
 RS_HD void wheel_ray_dynamics(const World &w, int ignore_obj_world_idx,
                               const Vec3A *ray_from, const Vec3A *ray_to,
@@ -557,6 +567,10 @@ RS_HD void wheel_ray_dynamics(const World &w, int ignore_obj_world_idx,
     }
     switch (body.shape.kind) {
     case ShapeKind::Compound: {
+      if (w.wheel_ray_car_bounds &&
+          wheel_rays_miss(ray_aabb, w.wheel_ray_car_bounds[d])) {
+        break;
+      }
       WheelRayCar car =
           WheelRayCar::make(body.shape.compound, body.world_trans);
       if (wheel_rays_miss(ray_aabb, car.padded_bounds())) {
