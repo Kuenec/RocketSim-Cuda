@@ -711,6 +711,10 @@ template <typename Lanes>
 RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
                                         StepScratch &sc, bool precast) {
   World w = arena_world(st, a);
+  for (uint32_t c = 0; c < a.num_cars; ++c) {
+    prefetch_on_host(a.cars[c]);
+    prefetch_on_host(w.dyn_body(a.cars[c].rigid_body_idx));
+  }
   for (uint32_t k = 0; k < a.num_cars; ++k) {
     uint32_t c = a.car_update_order[k];
     sc.was_on_ground[c] = a.cars[c].state.cache.is_on_ground;

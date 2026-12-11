@@ -203,6 +203,17 @@ RS_HDI void prefetch_l1(const void *p) {
 #endif
 }
 
+template <typename T> RS_HDI void prefetch_on_host(const T &object) {
+#ifdef __CUDA_ARCH__
+  static_cast<void>(object);
+#else
+  const char *bytes = reinterpret_cast<const char *>(&object);
+  for (uint32_t offset = 0; offset < sizeof(T); offset += 64u) {
+    __builtin_prefetch(bytes + offset);
+  }
+#endif
+}
+
 RS_HDI uint32_t popcount32(uint32_t x) {
 #ifdef __CUDA_ARCH__
   return static_cast<uint32_t>(__popc(x));
