@@ -154,33 +154,20 @@ RS_HD Vec3A auto_flip_up(const StaticWorldData &st, Quat q) {
   return rotator_up_axis(st, quat_to_rotator(st, q));
 }
 
+RS_HD float quantize_clamped_axis(float clamped) {
+  float scale = clamped < 0.0f ? 128.0f : 127.0f;
+  int32_t byte = static_cast<int32_t>((clamped * scale + 128.0f) + 0.5f);
+  return (static_cast<float>(byte) - 128.0f) / scale;
+}
+
 RS_HD Vec3A quantize_axis_inputs(Vec3A ctrls) {
-  Vec3A upper = Vec3A::splat(128.0f);
-  Vec3A lower = Vec3A::splat(127.0f);
   Vec3A clamped = ctrls.clamp(Vec3A::splat(-1.0f), Vec3A::one());
-  Vec3A scale = Vec3A::select(clamped.cmplt(Vec3A::zero()), upper, lower);
-  Vec3A biased = clamped * scale + upper;
-  Vec3A w = biased + biased + Vec3A::splat(0.5f);
-  Vec3A r = w.round();
-  Vec3A byte{static_cast<float>((sat_f32_to_i32(r.x) >> 1) & 0xff),
-             static_cast<float>((sat_f32_to_i32(r.y) >> 1) & 0xff),
-             static_cast<float>((sat_f32_to_i32(r.z) >> 1) & 0xff)};
-  Vec3A s = byte - upper;
-  return Vec3A::select(s.cmplt(Vec3A::zero()), s * (1.0f / upper), s / lower);
+  return {quantize_clamped_axis(clamped.x), quantize_clamped_axis(clamped.y),
+          quantize_clamped_axis(clamped.z)};
 }
 
 RS_HD float quantize_axis_input(float x) {
-  float clamped = clamp_f32(x, -1.0f, 1.0f);
-  float y = clamped < 0.0f ? max_f32_c(clamped * 128.0f, -128.0f)
-                           : min_f32_c(clamped * 127.0f, 127.0f);
-  float w = ((y + 128.0f) + (y + 128.0f)) + 0.5f;
-  int32_t eax = sat_f32_to_i32(round_ties_even(w));
-  uint8_t byte = static_cast<uint8_t>((eax >> 1) & 0xff);
-  float s = static_cast<float>(byte) - 128.0f;
-  if (byte < 0x80) {
-    return s * (1.0f / 128.0f);
-  }
-  return s / 127.0f;
+  return quantize_clamped_axis(x < 1.0f ? max_f32_c(x, -1.0f) : 1.0f);
 }
 
 namespace quant {
