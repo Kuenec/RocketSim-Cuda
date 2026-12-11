@@ -10,6 +10,11 @@ namespace rsc {
 inline constexpr uint16_t k_sweep_handle_mask = 0xfffe;
 inline constexpr uint16_t k_sweep_sentinel = 0xffff;
 
+struct QuantizedAabb {
+  uint16_t min[3];
+  uint16_t max[3];
+};
+
 RS_HDI float sweep_world_half_extent() { return u32_to_f32(0x4623d6f6u); }
 
 RS_HDI int32_t x86_cvtt_f32_to_i32(float x) {
@@ -380,20 +385,21 @@ RS_HOST_NOINLINE RS_HD void sweep_sort_axis(World &w, int axis,
 }
 
 RS_HDI void sweep_update_axis(World &w, int axis, uint16_t handle,
-                              uint16_t qmin, uint16_t qmax) {
+                              const QuantizedAabb &held,
+                              const QuantizedAabb &bounds) {
+  int32_t dmin = static_cast<int32_t>(bounds.min[axis]) -
+                 static_cast<int32_t>(held.min[axis]);
+  int32_t dmax = static_cast<int32_t>(bounds.max[axis]) -
+                 static_cast<int32_t>(held.max[axis]);
+  if (dmin == 0 && dmax == 0) {
+    return;
+  }
   ArenaPhysics &a = *w.a;
   SweepEdge *edges = a.edges[axis];
   uint16_t min_edge = a.handle_edges[handle].min[axis];
   uint16_t max_edge = a.handle_edges[handle].max[axis];
-  int32_t dmin =
-      static_cast<int32_t>(qmin) - static_cast<int32_t>(edges[min_edge].pos);
-  int32_t dmax =
-      static_cast<int32_t>(qmax) - static_cast<int32_t>(edges[max_edge].pos);
-  if (dmin == 0 && dmax == 0) {
-    return;
-  }
-  edges[min_edge].pos = qmin;
-  edges[max_edge].pos = qmax;
+  edges[min_edge].pos = bounds.min[axis];
+  edges[max_edge].pos = bounds.max[axis];
   if (sweep_edge_in_order(edges, min_edge) &&
       sweep_edge_in_order(edges, max_edge)) {
     return;
@@ -401,18 +407,29 @@ RS_HDI void sweep_update_axis(World &w, int axis, uint16_t handle,
   sweep_sort_axis(w, axis, min_edge, max_edge, dmin, dmax);
 }
 
-RS_HD uint8_t sweep_set_aabb(World &w, uint16_t handle, Vec3A min, Vec3A max) {
-  BroadphaseProxy &proxy = w.dyn_proxy(handle);
-  proxy.aabb.min = min;
-  proxy.aabb.max = max;
-  uint16_t qmin[3];
-  uint16_t qmax[3];
-  sweep_quantize_point(min, 0, qmin);
-  sweep_quantize_point(max, 1, qmax);
-  sweep_update_axis(w, 0, handle, qmin[0], qmax[0]);
-  sweep_update_axis(w, 1, handle, qmin[1], qmax[1]);
-  sweep_update_axis(w, 2, handle, qmin[2], qmax[2]);
-  return overlapped_plane_bits(*w.s, qmin, qmax);
+RS_HD QuantizedAabb sweep_quantize_aabb(const Aabb &aabb) {
+  QuantizedAabb bounds;
+  sweep_quantize_point(aabb.min, 0, bounds.min);
+  sweep_quantize_point(aabb.max, 1, bounds.max);
+  return bounds;
+}
+
+RS_HD QuantizedAabb sweep_held_bounds(const ArenaPhysics &a, uint16_t handle) {
+  const HandleEdges &handle_edges = a.handle_edges[handle];
+  QuantizedAabb held;
+  for (int axis = 0; axis < 3; ++axis) {
+    held.min[axis] = a.edges[axis][handle_edges.min[axis]].pos;
+    held.max[axis] = a.edges[axis][handle_edges.max[axis]].pos;
+  }
+  return held;
+}
+
+RS_HD void sweep_set_bounds(World &w, uint16_t handle,
+                            const QuantizedAabb &held,
+                            const QuantizedAabb &bounds) {
+  sweep_update_axis(w, 0, handle, held, bounds);
+  sweep_update_axis(w, 1, handle, held, bounds);
+  sweep_update_axis(w, 2, handle, held, bounds);
 }
 
 RS_HD void sweep_add_handle_edges(World &w, uint16_t handle, Aabb aabb) {
