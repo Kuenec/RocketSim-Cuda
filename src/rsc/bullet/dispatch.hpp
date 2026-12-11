@@ -612,9 +612,9 @@ RS_HD void dispatch_compute_jobs(const World &w, Callback &callback,
 enum class PlanSource : uint8_t { Precomputed, Inline };
 
 template <typename Callback>
-RS_HD void dispatch_pair(World &w, Callback &callback, uint32_t i,
-                         uint32_t num_jobs, PlanSource source,
-                         uint32_t &next_job) {
+RS_HDI void dispatch_pair(World &w, Callback &callback, uint32_t i,
+                          uint32_t num_jobs, PlanSource source,
+                          uint32_t &next_job) {
   const PairPlan *plans = callback.pair_plans();
   const GateJob *jobs = callback.gate_jobs();
   if (source == PlanSource::Precomputed && plans[i] == PairPlan::Skip) {
@@ -699,34 +699,33 @@ RS_HD uint32_t ball_pair_static_body(const World &w, uint32_t pair_idx,
   return rb0_idx == ball_idx ? rb1_idx : rb0_idx;
 }
 
-template <typename Callback>
-RS_HD void dispatch_apply_pairs(World &w, Callback &callback, uint32_t num_jobs,
-                                PlanSource source) {
-  uint32_t next_job = 0;
-  uint32_t num_pairs = w.a->num_pairs;
-  bool ball_alone = w.a->num_dyn_bodies == 1 &&
-                    w.a->dyn_bodies[0].user_idx == UserInfoType::Ball;
-  if (!ball_alone || num_pairs <= 1) {
-    for (uint32_t i = 0; i < num_pairs; ++i) {
-      dispatch_pair(w, callback, i, num_jobs, source, next_job);
+RS_HD uint32_t next_ball_pair_by_static_body(const World &w, uint32_t ball_idx,
+                                             bool first, uint32_t &previous) {
+  uint32_t next = 0;
+  uint32_t next_body = UINT32_MAX;
+  for (uint32_t i = 0; i < w.a->num_pairs; ++i) {
+    uint32_t body = ball_pair_static_body(w, i, ball_idx);
+    if ((first || body > previous) && body < next_body) {
+      next = i;
+      next_body = body;
     }
-    return;
   }
-  uint32_t ball_idx = w.a->dyn_bodies[0].world_array_idx;
-  uint32_t previous = 0;
-  for (uint32_t k = 0; k < num_pairs; ++k) {
-    uint32_t next = 0;
-    uint32_t next_body = UINT32_MAX;
-    for (uint32_t i = 0; i < num_pairs; ++i) {
-      uint32_t body = ball_pair_static_body(w, i, ball_idx);
-      if ((k == 0 || body > previous) && body < next_body) {
-        next = i;
-        next_body = body;
-      }
-    }
-    dispatch_pair(w, callback, next, num_jobs, source, next_job);
-    previous = next_body;
+  previous = next_body;
+  return next;
+}
+
+RS_HD bool pair_joins_static(const World &w, uint32_t pair_idx,
+                             uint32_t handle) {
+  BroadphasePair pair = w.a->pairs[pair_idx];
+  uint32_t other;
+  if (pair.proxy0 == handle) {
+    other = pair.proxy1;
+  } else if (pair.proxy1 == handle) {
+    other = pair.proxy0;
+  } else {
+    return false;
   }
+  return w.body(w.proxy(other).client_obj_idx).is_static_obj();
 }
 
 RS_HD bool dispatch_wake_touched_ball(World &w, uint32_t ball_idx) {
@@ -754,23 +753,33 @@ RS_HD bool dispatch_wake_touched_ball(World &w, uint32_t ball_idx) {
 }
 
 template <typename Callback>
-RS_HD void dispatch_static_pairs_for_body(World &w, Callback &callback,
-                                          uint32_t body_idx) {
-  uint32_t handle = w.body(body_idx).broadphase_handle;
-  uint32_t next_job = 0;
-  for (uint32_t i = 0; i < w.a->num_pairs; ++i) {
-    BroadphasePair pair = w.a->pairs[i];
-    uint32_t other;
-    if (pair.proxy0 == handle) {
-      other = pair.proxy1;
-    } else if (pair.proxy1 == handle) {
-      other = pair.proxy0;
-    } else {
-      continue;
+RS_HD void dispatch_apply_pairs(World &w, Callback &callback, uint32_t num_jobs,
+                                PlanSource source, uint32_t ball_idx) {
+  uint32_t num_pairs = w.a->num_pairs;
+  bool by_static_body = num_pairs > 1 && w.a->num_dyn_bodies == 1 &&
+                        w.a->dyn_bodies[0].user_idx == UserInfoType::Ball;
+  uint32_t ball_handle = w.body(ball_idx).broadphase_handle;
+  bool ball_woken = false;
+  for (;;) {
+    uint32_t next_job = 0;
+    uint32_t previous = 0;
+    for (uint32_t k = 0; k < num_pairs; ++k) {
+      uint32_t i = k;
+      if (ball_woken) {
+        if (!pair_joins_static(w, k, ball_handle)) {
+          continue;
+        }
+      } else if (by_static_body) {
+        i = next_ball_pair_by_static_body(w, w.a->dyn_bodies[0].world_array_idx,
+                                          k == 0, previous);
+      }
+      dispatch_pair(w, callback, i, ball_woken ? 0 : num_jobs,
+                    ball_woken ? PlanSource::Inline : source, next_job);
     }
-    if (w.body(w.proxy(other).client_obj_idx).is_static_obj()) {
-      dispatch_pair(w, callback, i, 0, PlanSource::Inline, next_job);
+    if (ball_woken || !dispatch_wake_touched_ball(w, ball_idx)) {
+      break;
     }
+    ball_woken = true;
   }
 }
 
