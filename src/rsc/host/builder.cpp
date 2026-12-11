@@ -1223,6 +1223,16 @@ void HostStatic::build_pads() {
   view_.pads.aabbs = pad_aabbs.data();
   view_.pads.bvh = pad_bvh.view();
   view_.pads.max_pad_z = all.max.z;
+  PadFootprintGrid &footprints = view_.pads.footprints;
+  footprints.min_x = all.min.x;
+  footprints.min_y = all.min.y;
+  footprints.cells_per_uu_x =
+      static_cast<float>(k_pad_grid_cells) / (all.max.x - all.min.x);
+  footprints.cells_per_uu_y =
+      static_cast<float>(k_pad_grid_cells) / (all.max.y - all.min.y);
+  for (const Aabb &aabb : pad_aabbs) {
+    footprints.cover(aabb);
+  }
 }
 
 uint32_t arena_add_car(const HostStatic &st, Arena &a, const CarSpec &spec) {

@@ -16,12 +16,56 @@ struct BoostPadConfig {
   bool is_big;
 };
 
+inline constexpr uint32_t k_pad_grid_cells = 32;
+
+struct PadFootprintGrid {
+  float min_x;
+  float min_y;
+  float cells_per_uu_x;
+  float cells_per_uu_y;
+  uint32_t rows[k_pad_grid_cells];
+
+  RS_HDI static uint32_t cell(float pos, float min, float cells_per_uu) {
+    float c = (pos - min) * cells_per_uu;
+    float last = static_cast<float>(k_pad_grid_cells - 1);
+    return static_cast<uint32_t>(c > 0.0f ? (c < last ? c : last) : 0.0f);
+  }
+
+  RS_HDI uint32_t columns(const Aabb &box) const {
+    uint32_t first = cell(box.min.x, min_x, cells_per_uu_x);
+    uint32_t last = cell(box.max.x, min_x, cells_per_uu_x);
+    return (~0u << first) & (~0u >> (k_pad_grid_cells - 1 - last));
+  }
+
+  RS_HD void cover(const Aabb &box) {
+    uint32_t bits = columns(box);
+    uint32_t last = cell(box.max.y, min_y, cells_per_uu_y);
+    for (uint32_t row = cell(box.min.y, min_y, cells_per_uu_y); row <= last;
+         ++row) {
+      rows[row] |= bits;
+    }
+  }
+
+  RS_HD bool covers_any_cell_of(const Aabb &box) const {
+    uint32_t bits = columns(box);
+    uint32_t last = cell(box.max.y, min_y, cells_per_uu_y);
+    for (uint32_t row = cell(box.min.y, min_y, cells_per_uu_y); row <= last;
+         ++row) {
+      if (rows[row] & bits) {
+        return true;
+      }
+    }
+    return false;
+  }
+};
+
 struct PadLayoutView {
   uint32_t num_pads;
   const BoostPadConfig *configs;
   const Aabb *aabbs;
   BvhView bvh;
   float max_pad_z;
+  PadFootprintGrid footprints;
 };
 
 struct PadState {
@@ -301,6 +345,9 @@ RS_HD void pad_enter_touching(const PadLayoutView &layout, PadState *pads,
     Vec3A from_uu = from_bt * consts::bt_to_uu;
     Vec3A frame_uu = sc.frame_uu[car_idx];
     Aabb car_aabb{from_uu.min(frame_uu), from_uu.max(frame_uu)};
+    if (!layout.footprints.covers_any_cell_of(car_aabb)) {
+      continue;
+    }
     PadMembershipProcessor proc{&layout,
                                 pads,
                                 &sc,
