@@ -454,29 +454,42 @@ RS_HD Quat tick_start_quat(const Mat3A &tick_start_basis) {
   return quant::quantize_quat(game_basis_rotation(tick_start_basis));
 }
 
+RS_HD Quat body_tick_start_quat(RigidBody &body) {
+  return quant::quantize_quat(body.basis_rotation());
+}
+
 #ifdef RSC_HOST_LANES
 
-inline void tick_start_quats(const Mat3A *const *bases, uint32_t n,
-                             Quat *rots) {
+inline void body_tick_start_quats(RigidBody *const *bodies, uint32_t n,
+                                  Quat *rots) {
   for (uint32_t first = 0; first < n; first += k_lane_count) {
     uint32_t count = n - first < k_lane_count ? n - first : k_lane_count;
-    QuantizedRotationLanes quantized =
-        quantize_basis_rotation_lanes(bases + first, count);
+    Quat basis_rots[k_lane_count];
+    for (uint32_t lane = 0; lane < k_lane_count; ++lane) {
+      basis_rots[lane] =
+          bodies[first + lane_source(lane, count)]->basis_rotation();
+    }
+    LaneMask exact = LaneMask::all_set();
     Quat lane_rots[k_lane_count];
-    quantized.rots.scatter(lane_rots);
+    quant::quantize_quat_lanes(QuatLanes::gather(basis_rots[0], basis_rots[1],
+                                                 basis_rots[2], basis_rots[3]),
+                               exact)
+        .scatter(lane_rots);
+    int exact_bits = exact.bits();
     for (uint32_t lane = 0; lane < count; ++lane) {
-      rots[first + lane] = ((quantized.exact_bits >> lane) & 1)
+      rots[first + lane] = ((exact_bits >> lane) & 1)
                                ? lane_rots[lane]
-                               : tick_start_quat(*bases[first + lane]);
+                               : quant::quantize_quat(basis_rots[lane]);
     }
   }
 }
 
 #else
 
-RS_HD void tick_start_quats(const Mat3A *const *bases, uint32_t n, Quat *rots) {
+RS_HD void body_tick_start_quats(RigidBody *const *bodies, uint32_t n,
+                                 Quat *rots) {
   for (uint32_t i = 0; i < n; ++i) {
-    rots[i] = tick_start_quat(*bases[i]);
+    rots[i] = body_tick_start_quat(*bodies[i]);
   }
 }
 

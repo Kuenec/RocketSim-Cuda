@@ -727,19 +727,18 @@ RS_HD void arena_car_pre_ticks_in_order(const ArenaStatic &st, Arena &a,
                             arena_ball_damping(st.mode), PredictedBodies::Cars);
   }
   uint32_t running[k_max_cars];
-  const Mat3A *bases[k_max_cars];
+  RigidBody *bodies[k_max_cars];
   uint32_t num_running = 0;
   for (uint32_t k = 0; k < a.num_cars; ++k) {
     uint32_t c = a.car_update_order[k];
     if (sc.vehicle_run[c]) {
       running[num_running] = c;
-      bases[num_running] =
-          &w.dyn_body(a.cars[c].rigid_body_idx).world_trans.matrix3;
+      bodies[num_running] = &w.dyn_body(a.cars[c].rigid_body_idx);
       ++num_running;
     }
   }
   Quat tick_start_rots[k_max_cars];
-  tick_start_quats(bases, num_running, tick_start_rots);
+  body_tick_start_quats(bodies, num_running, tick_start_rots);
   for (uint32_t k = 0; k < num_running; ++k) {
     uint32_t c = running[k];
     car_pre_tick_finish(a.cars[c], w, a.mutators, sc.pre_ticks[c],
@@ -939,8 +938,7 @@ RS_HD void arena_tick_cars(const ArenaStatic &st, Arena &a, StepScratch &sc,
       if (sc.vehicle_run[c]) {
         car_pre_tick_finish(
             a.cars[c], w, a.mutators, sc.pre_ticks[c], sc.tick_start[c].vel,
-            tick_start_quat(
-                w.dyn_body(a.cars[c].rigid_body_idx).world_trans.matrix3),
+            body_tick_start_quat(w.dyn_body(a.cars[c].rigid_body_idx)),
             sc.tick_start_basis, sc.rays[c],
             per_wheel ? &sc.real_throttle[c] : nullptr);
       }
