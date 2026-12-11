@@ -40,11 +40,6 @@ private:
   size_t capacity_ = 0;
 };
 
-struct StepTiming {
-  float total_ms;
-  uint32_t launches;
-};
-
 class CudaBatch {
 public:
   CudaBatch(const HostStatic &st, uint32_t capacity, uint32_t num_arenas,
@@ -77,7 +72,6 @@ public:
   void step(uint32_t ticks);
   void set_active(uint32_t count);
   void fit_arenas(uint32_t count);
-  StepTiming take_step_timing();
   void bind_thread() const;
   void transfer(void *dst, const void *src, size_t bytes);
   void sync();

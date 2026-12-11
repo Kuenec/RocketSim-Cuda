@@ -18,6 +18,7 @@
 
 #include "rocketsim_cuda/convert.hpp"
 #include "rocketsim_cuda/cuda_batch.hpp"
+#include "rocketsim_cuda/split_search.hpp"
 #include "rsc/host/builder.hpp"
 
 #ifdef RSC_CPU_STEP
@@ -243,11 +244,6 @@ struct ExportJob {
 using CpuJob = std::variant<StepJob, ExportJob>;
 
 constexpr uint32_t k_parallel_export_rows = 256;
-#ifdef RSC_HAS_CUDA
-constexpr uint32_t k_balance_window = 16;
-constexpr uint32_t k_balance_band_divisor = 256;
-constexpr double k_balance_collect_share = 0.9;
-#endif
 
 class CpuPool {
 public:
@@ -293,17 +289,15 @@ public:
       pending_ = static_cast<uint32_t>(workers_.size());
       collecting_ = false;
       sent_ = false;
-      started_ = std::chrono::steady_clock::now();
-      finished_ = started_;
       ++generation_;
     }
     running_ = true;
     start_.notify_all();
   }
 
-  double wait() {
+  void wait() {
     if (!running_) {
-      return 0.0;
+      return;
     }
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -319,8 +313,6 @@ public:
     if (!sent_) {
       std::visit(Sender{}, job_);
     }
-    return std::chrono::duration<double, std::milli>(finished_ - started_)
-        .count();
   }
 
 private:
@@ -328,8 +320,7 @@ private:
     CpuPool &pool;
     uint32_t worker;
 
-    size_t operator()(const StepJob &job) const {
-      size_t done = 0;
+    void operator()(const StepJob &job) const {
       for (size_t i = pool.claim(); i < pool.arenas_.size(); i = pool.claim()) {
         rsc::Arena &a = pool.arenas_[i];
         a.counters = rsc::ArenaEventCounters{};
@@ -348,19 +339,14 @@ private:
                                 job.exported->rows);
         }
 #endif
-        ++done;
       }
-      return done;
     }
 
-    size_t operator()(const ExportJob &job) const {
-      size_t done = 0;
+    void operator()(const ExportJob &job) const {
       for (size_t i = pool.claim(); i < job.count; i = pool.claim()) {
         convert::export_arena(pool.view_, pool.arenas_[job.first + i],
                               static_cast<uint32_t>(i), job.out);
-        ++done;
       }
-      return done;
     }
   };
 
@@ -395,12 +381,7 @@ private:
   size_t claim() { return next_.fetch_add(1, std::memory_order_relaxed); }
 
   void run_share(uint32_t worker, const CpuJob &job) {
-    if (std::visit(ShareRunner{*this, worker}, job) == 0) {
-      return;
-    }
-    auto now = std::chrono::steady_clock::now();
-    std::lock_guard<std::mutex> lock(mutex_);
-    finished_ = std::max(finished_, now);
+    std::visit(ShareRunner{*this, worker}, job);
   }
 
   void run_worker(uint32_t worker) {
@@ -454,8 +435,6 @@ private:
   bool collecting_ = false;
   bool sent_ = false;
   std::exception_ptr failure_;
-  std::chrono::steady_clock::time_point started_;
-  std::chrono::steady_clock::time_point finished_;
   bool running_ = false;
   bool stop_ = false;
 };
@@ -476,14 +455,6 @@ struct ArenaBatch::Impl {
   bool cpu_step_running = false;
   uint32_t controls_delay = 0;
   std::vector<rsc::CarControls> delayed_host;
-  bool balance = false;
-  uint32_t balance_cpu_steps = 0;
-  double balance_cpu_ms = 0.0;
-  double balance_collect_ms = 0.0;
-  uint32_t balance_gpu_launches = 0;
-  double balance_gpu_ms = 0.0;
-  std::optional<double> gpu_ms_per_arena;
-  std::chrono::steady_clock::time_point cpu_step_launched;
   std::vector<CarControls> staged_controls;
   std::vector<uint8_t> staged_mask;
   bool any_staged = false;
@@ -492,6 +463,7 @@ struct ArenaBatch::Impl {
   HostStaging staging;
   StateRows step_rows;
   std::optional<StepExport> step_export;
+  std::optional<SplitSearch> split_search;
 #endif
 
   bool on_device() const {
@@ -722,7 +694,7 @@ struct ArenaBatch::Impl {
     }
 #ifdef RSC_HAS_CUDA
     if (delay == 0) {
-      rebalance_if_due();
+      place_arenas();
     }
     if (num_device_arenas > 0) {
       flush_controls();
@@ -749,7 +721,6 @@ struct ArenaBatch::Impl {
       }
 #endif
       cpu_pool->launch(job);
-      cpu_step_launched = std::chrono::steady_clock::now();
       cpu_step_running = true;
     }
   }
@@ -759,16 +730,7 @@ struct ArenaBatch::Impl {
       return;
     }
     cpu_step_running = false;
-    double collect_ms =
-        std::chrono::duration<double, std::milli>(
-            std::chrono::steady_clock::now() - cpu_step_launched)
-            .count();
-    double ms = cpu_pool->wait();
-    if (balance) {
-      balance_cpu_ms += ms;
-      balance_collect_ms += collect_ms;
-      ++balance_cpu_steps;
-    }
+    cpu_pool->wait();
 #ifdef RSC_HAS_CUDA
     if (step_export) {
       cuda->sync();
@@ -787,50 +749,15 @@ struct ArenaBatch::Impl {
   }
 
 #ifdef RSC_HAS_CUDA
-  void rebalance_if_due() {
-    if (!balance || balance_cpu_steps < k_balance_window) {
+  void place_arenas() {
+    if (!split_search) {
       return;
     }
-    cuda->sync();
-    rsc::StepTiming timing = cuda->take_step_timing();
-    balance_gpu_ms += timing.total_ms;
-    balance_gpu_launches += timing.launches;
-    double device = num_device_arenas;
-    double hosted = num_arenas - num_device_arenas;
-    if (balance_gpu_launches != 0) {
-      gpu_ms_per_arena = balance_gpu_ms / balance_gpu_launches / device;
+    uint32_t device_count =
+        split_search->advance(std::chrono::steady_clock::now());
+    if (device_count != num_device_arenas) {
+      move_boundary(device_count);
     }
-    if (!gpu_ms_per_arena) {
-      return;
-    }
-    double cpu_per_arena = balance_cpu_ms / balance_cpu_steps / hosted;
-    double collect_ms = balance_collect_ms / balance_cpu_steps;
-    double total = num_arenas;
-    double finishing_together =
-        total * *gpu_ms_per_arena / (cpu_per_arena + *gpu_ms_per_arena);
-    double done_before_collected =
-        k_balance_collect_share * collect_ms / cpu_per_arena;
-    double target = total - std::min(total, std::max(finishing_together,
-                                                     done_before_collected));
-    balance_cpu_steps = 0;
-    balance_cpu_ms = 0.0;
-    balance_collect_ms = 0.0;
-    balance_gpu_launches = 0;
-    balance_gpu_ms = 0.0;
-    if (target < 0.5) {
-      move_boundary(0);
-      return;
-    }
-    if (target > total - 0.5) {
-      move_boundary(num_arenas);
-      return;
-    }
-    double band = std::max(1.0, total / k_balance_band_divisor);
-    if (std::abs(target - device) < band) {
-      return;
-    }
-    double next = device + (target - device) / 2.0;
-    move_boundary(static_cast<uint32_t>(std::clamp(next, 0.0, total) + 0.5));
   }
 
   void move_boundary(uint32_t device_count) {
@@ -852,7 +779,6 @@ struct ArenaBatch::Impl {
       num_device_arenas = device_count;
     }
     cuda->set_active(num_device_arenas);
-    cuda->take_step_timing();
   }
 #endif
 
@@ -972,7 +898,11 @@ ArenaBatch::ArenaBatch(Backend backend, std::shared_ptr<const MeshSet> meshes,
                             : static_cast<uint32_t>(im.host.size());
     im.cpu_pool = std::make_unique<CpuPool>(view, im.host, threads, max_host);
   }
-  im.balance = backend == Backend::Hybrid && im.num_arenas >= 2;
+#ifdef RSC_HAS_CUDA
+  if (backend == Backend::Hybrid && im.num_device_arenas > 0) {
+    im.split_search.emplace(im.num_arenas, im.num_device_arenas);
+  }
+#endif
 }
 
 ArenaBatch::~ArenaBatch() = default;
@@ -1015,7 +945,7 @@ void ArenaBatch::set_all_controls_device(const CarControls *device_controls,
   im.require_device(device_controls);
   if (delay_ticks > 0) {
     im.finish_cpu_step();
-    im.rebalance_if_due();
+    im.place_arenas();
   }
   im.flush_controls();
   if (delay_ticks == 0) {

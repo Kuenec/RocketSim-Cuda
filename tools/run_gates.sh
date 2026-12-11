@@ -13,6 +13,7 @@ RSC_LIB_DIR="$build" cargo build --release --locked \
 status=0
 "$build/rsc_libm_check" --quick || status=1
 "$build/rsc_lanes_check" --quick || status=1
+"$build/rsc_split_search_check" || status=1
 "$target/release/rsv3_harness" gate "$@" || status=1
 if [ "$status" -eq 0 ]; then
 	echo "ALL GATES PASS"

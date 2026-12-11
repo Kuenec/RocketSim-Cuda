@@ -24,7 +24,6 @@ constexpr uint32_t k_target_blocks_per_sm = 4;
 constexpr uint32_t k_max_lanes_per_arena = 32;
 constexpr uint64_t k_queued_threads_numerator = 5;
 constexpr uint64_t k_queued_threads_denominator = 2;
-constexpr uint32_t k_timed_launches = 64;
 constexpr uint32_t k_cost_buckets = 64;
 constexpr uint32_t k_copy_block_size = 256;
 constexpr size_t k_arena_chunk_bytes = size_t{4} << 20;
@@ -463,8 +462,6 @@ struct CudaBatch::Impl {
   DeviceArray<uint32_t> block_order;
   DeviceArray<uint32_t> block_cycles;
   size_t block_capacity = 0;
-  cudaEvent_t launch_events[2 * k_timed_launches] = {};
-  uint32_t timed_launches = 0;
 
   bool lanes_fit(uint32_t active, uint32_t lanes) const {
     uint64_t threads = static_cast<uint64_t>(active) * lanes;
@@ -587,9 +584,6 @@ struct CudaBatch::Impl {
         static_cast<uint32_t>(blocks_per_sm) * k_max_block_size * sm_count;
     car_lanes = pow2_lanes(cars);
     wheel_lanes = pow2_lanes(k_num_wheels * cars);
-    for (cudaEvent_t &e : launch_events) {
-      check(cudaEventCreate(&e), "cudaEventCreate");
-    }
     configure(n);
   }
 
@@ -597,11 +591,6 @@ struct CudaBatch::Impl {
     if (stream) {
       cudaStreamSynchronize(stream);
       cudaStreamDestroy(stream);
-    }
-    for (cudaEvent_t e : launch_events) {
-      if (e) {
-        cudaEventDestroy(e);
-      }
     }
   }
 };
@@ -849,22 +838,11 @@ void CudaBatch::step(uint32_t ticks) {
   if (im.num_arenas == 0) {
     return;
   }
-  bool timed = im.timed_launches < k_timed_launches;
-  if (timed) {
-    check(cudaEventRecord(im.launch_events[2 * im.timed_launches], im.stream),
-          "launch start event");
-  }
   launch_ticks(im, ticks,
                queued
                    ? QueuedControls{im.queued_controls.get(),
                                     im.queued_cars_per_arena, im.queued_after}
                    : QueuedControls{});
-  if (timed) {
-    check(
-        cudaEventRecord(im.launch_events[2 * im.timed_launches + 1], im.stream),
-        "launch stop event");
-    ++im.timed_launches;
-  }
 }
 
 void CudaBatch::set_active(uint32_t count) { impl_->configure(count); }
@@ -872,20 +850,6 @@ void CudaBatch::set_active(uint32_t count) { impl_->configure(count); }
 void CudaBatch::fit_arenas(uint32_t count) {
   sync();
   impl_->fit_arenas(count);
-}
-
-StepTiming CudaBatch::take_step_timing() {
-  Impl &im = *impl_;
-  StepTiming out{0.0f, im.timed_launches};
-  for (uint32_t i = 0; i < im.timed_launches; ++i) {
-    float ms = 0.0f;
-    check(cudaEventElapsedTime(&ms, im.launch_events[2 * i],
-                               im.launch_events[2 * i + 1]),
-          "cudaEventElapsedTime");
-    out.total_ms += ms;
-  }
-  im.timed_launches = 0;
-  return out;
 }
 
 void CudaBatch::bind_thread() const {
