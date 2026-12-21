@@ -1,6 +1,6 @@
 # RocketSim-CUDA V3
 
-A bit-exact C++ and CUDA port of [RocketSim](https://github.com/ZealanL/RocketSim) v0.4.2. It steps batches of arenas on the CPU, the GPU, or both, supports every game mode and car body with up to 8 cars per arena, and is verified bit for bit against the upstream crate after every tick.
+A bit-exact C++ and CUDA port of [RocketSim](https://github.com/ZealanL/RocketSim) v0.4.3. It steps batches of arenas on the CPU, the GPU, or both, supports every game mode and car body with up to 8 cars per arena, and is verified bit for bit against the upstream crate after every tick.
 
 ## Build
 
