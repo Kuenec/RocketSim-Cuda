@@ -177,6 +177,7 @@ struct HostStaging {
   rsc::PinnedRows<uint8_t> mask;
   rsc::PinnedRows<uint64_t> seeds;
   rsc::PinnedRows<CarReset> resets;
+  rsc::PinnedRows<rsc::Arena> arenas;
 };
 #endif
 
@@ -1930,18 +1931,43 @@ void ArenaBatch::copy_arenas(const ArenaBatch &source,
     copied.push_back(src.mutators[s]);
   }
 #ifdef RSC_HAS_CUDA
-  bool all_device =
-      std::all_of(source_arenas.begin(), source_arenas.end(),
-                  [&](uint32_t a) { return src.device_arena(a); }) &&
-      std::all_of(dest_arenas.begin(), dest_arenas.end(),
-                  [&](uint32_t a) { return dst.device_arena(a); });
-  if (src.cuda && dst.cuda && all_device) {
-    src.flush_controls();
+  bool to_device =
+      dst.cuda && std::all_of(dest_arenas.begin(), dest_arenas.end(),
+                              [&](uint32_t a) { return dst.device_arena(a); });
+  if (to_device) {
+    size_t from_host = static_cast<size_t>(
+        std::count_if(source_arenas.begin(), source_arenas.end(),
+                      [&](uint32_t a) { return !src.device_arena(a); }));
     dst.flush_controls();
-    dst.cuda->copy_from(*src.cuda, source_arenas.data(), dest_arenas.data(),
-                        static_cast<uint32_t>(source_arenas.size()));
-    for (size_t k = 0; k < dest_arenas.size(); ++k) {
-      dst.mutators[dest_arenas[k]] = copied[k];
+    dst.cuda->sync();
+    rsc::Arena *rows = dst.staging.arenas.reserve(from_host);
+    std::vector<uint32_t> device_sources;
+    std::vector<uint32_t> device_dests;
+    std::vector<uint32_t> host_dests;
+    std::vector<bool> written(dst.num_arenas);
+    for (size_t k = source_arenas.size(); k-- > 0;) {
+      uint32_t from = source_arenas[k];
+      uint32_t to = dest_arenas[k];
+      if (written[to]) {
+        continue;
+      }
+      written[to] = true;
+      dst.mutators[to] = copied[k];
+      if (src.device_arena(from)) {
+        device_sources.push_back(from);
+        device_dests.push_back(to);
+      } else {
+        rows[host_dests.size()] = src.host_arena(from);
+        host_dests.push_back(to);
+      }
+    }
+    if (!device_sources.empty()) {
+      src.flush_controls();
+      dst.cuda->copy_from(*src.cuda, device_sources.data(), device_dests.data(),
+                          static_cast<uint32_t>(device_sources.size()));
+    }
+    for (size_t k = 0; k < host_dests.size(); ++k) {
+      dst.cuda->upload(host_dests[k], 1, rows + k);
     }
     return;
   }
